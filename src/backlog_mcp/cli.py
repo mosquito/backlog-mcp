@@ -36,6 +36,7 @@ from .auth import (
 )
 from .backlog import Backlog, UnknownProject, slugify
 from .client import Connection, Registration, ToolError, bind_directory, connect, directory_project
+from .connection import is_postgres
 from .models import (
     OPEN_STATUSES,
     CommentOut,
@@ -198,8 +199,22 @@ def build(options: CLI) -> Backlog:
     if not authorized_http:
         username = default_user(configured_user)
         principal = user_identity(username)
+    argument, database = options.database_argument()
+    if argument == "--db-connection-string-file":
+        database = Path(database).read_text(encoding="utf-8").strip()
+        if (
+            not is_postgres(database)
+            or "\0" in database
+            or (
+                database.startswith(("postgresql://", "postgres://"))
+                and any(character in database for character in "\r\n")
+            )
+        ):
+            raise ValueError(
+                "db_connection_string_file must contain a PostgreSQL connection string"
+            )
     return Backlog(
-        options.database or paths.database_path(),
+        database,
         cwd=options.root,
         project=options.project,
         computer=options.computer,
@@ -554,7 +569,7 @@ class Serve(Command):
         from .server import ACTIVE_REGISTRY, persistent_registry
 
         backlog = self.backlog
-        log.info("serving %s on stdio, database %s", registry.info.name, backlog.database.path)
+        log.info("serving %s on stdio, database %s", registry.info.name, backlog.database.label)
 
         configured, storage = persistent_registry(backlog)
         token = ACTIVE_REGISTRY.set(configured)
@@ -1813,15 +1828,21 @@ class CLI(argclass.Parser):
     )
     timeout: float = argclass.Argument(default=120.0, help="MCP request timeout in seconds")
 
-    database: Path = argclass.Argument(
+    database: str = argclass.Argument(
         "-d",
         "--database",
-        type=Path,
+        type=str,
         default=None,
         help=(
-            "SQLite file holding every project "
+            "SQLite file or PostgreSQL connection string holding every project "
             "(default: $XDG_DATA_HOME/backlog-mcp/backlog.sqlite3)"
         ),
+    )
+    db_connection_string_file: Path | None = argclass.Argument(
+        "--db-connection-string-file",
+        type=Path,
+        default=None,
+        help="UTF-8 file containing the PostgreSQL connection string; conflicts with --database",
     )
     root: Path = argclass.Argument(
         "-r",
@@ -1958,6 +1979,19 @@ class CLI(argclass.Parser):
             "--claude or --codex picks one client."
         ),
     )
+
+    def database_argument(self) -> tuple[str, str]:
+        """Forward the file path to a local server without reading its contents in the client."""
+        if self.db_connection_string_file is not None:
+            if self.database:
+                raise ValueError(
+                    "--database and --db-connection-string-file cannot be used together"
+                )
+            return (
+                "--db-connection-string-file",
+                str(self.db_connection_string_file.expanduser().absolute()),
+            )
+        return "--database", str(self.database or paths.database_path())
 
     async def __call__(self) -> int:
         """Serve locally, or run a command over one MCP connection."""

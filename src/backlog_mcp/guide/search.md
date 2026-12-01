@@ -31,6 +31,10 @@ score. Results remain records, not separate passages.
 
 ## Query syntax
 
+Both database backends support quoted phrases, prefixes, `AND`, `OR`, `NOT`, and parentheses.
+Column filters, `NEAR`, `+`, and `^` require SQLite; PostgreSQL reports an error for these.
+PostgreSQL tokenization, accent handling, snippets, and relevance order can differ from SQLite.
+
 | Query | Finds |
 | --- | --- |
 | `token` | Related meanings, using vector similarity. |

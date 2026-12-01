@@ -259,9 +259,10 @@ after cloning. To reproduce the conversion from the pinned Hugging Face revision
 Each running process keeps its embedding index in memory, built on the first search.
 Writers queue changed records after commit. A background worker applies the queue once per
 second; searches use the last completed index while it updates. If SQLite `data_version`
-changes, the worker discards the old queue and rereads the database. Unchanged text retains
+or PostgreSQL's transactional revision changes, the worker discards the old queue and rereads
+the database. Unchanged text retains
 its vector. New writes during a rebuild stay queued for the next pass. Search results are
-filtered by current access and read from SQLite by ID. Closing the database stops the worker.
+filtered by current access and read from the database by ID. Closing the database stops the worker.
 
 The `backlog-mcp/model2vec` extension also exposes `model2vec/encode` for normalized text
 embeddings. It uses the same local model. Ordinary `search` works on every supported
@@ -534,8 +535,9 @@ The generated `basic` array contains `bcrypt|foo|<hash>`, not the plaintext pass
 Clients still send `foo` and the original password. Hashing and verification run in worker threads.
 Bcrypt passwords must fit in 72 UTF-8 bytes; longer passwords are rejected without truncation.
 
-All principals use one SQLite file. It holds projects, memberships, tasks, comments,
-notes, MCP sessions and notification events. New projects belong to their creator.
+All principals use one database (SQLite by default, or PostgreSQL). It holds projects,
+memberships, tasks, comments, notes, MCP sessions and notification events.
+New projects belong to their creator.
 Account order does not grant ownership. A Basic username and a verified JWT `sub` with the
 same value identify one account and share all project data. Principal output uses `user@computer`; stored account identities remain usernames.
 Local stdio and HTTP without authorizers use `--default-user`, falling back to `$USER`.
@@ -848,6 +850,49 @@ limit the duration of a watch subscription.
 | Projects, tasks, comments, and notes | `$XDG_DATA_HOME/backlog-mcp/backlog.sqlite3` | `--database`, `BACKLOG_MCP_DATABASE` |
 | Defaults | `/etc/backlog-mcp/config.toml`, `$XDG_CONFIG_HOME/backlog-mcp/config.toml`, `./.backlog-mcp.toml` | `--config` |
 
+Pass a PostgreSQL URL instead of a file to use PostgreSQL:
+
+```bash
+export BACKLOG_MCP_DATABASE='postgresql://backlog:password@localhost:5432/backlog'
+backlog mcp --protocol=http --http-listen=127.0.0.1 --http-port=3009
+```
+
+`--database 'postgresql://…'` and `postgres://…` work too, including for local CLI commands.
+Libpq keyword strings such as `host=localhost port=5432 dbname=backlog user=backlog` are
+also accepted by `database` and the connection file option below.
+To keep the connection string in a separate file, set this top-level TOML option:
+
+```toml
+db_connection_string_file = "/run/secrets/backlog-database-url"
+```
+
+The UTF-8 file must contain a PostgreSQL URL or libpq keyword connection string, for example:
+
+```text
+host=postgres.example.com port=5432 dbname=backlog user=backlog password='example'
+sslmode=verify-full sslrootcert=/run/secrets/postgres-ca.pem
+```
+
+Surrounding whitespace and a final newline are trimmed. Use `--db-connection-string-file PATH` or
+`BACKLOG_MCP_DB_CONNECTION_STRING_FILE` to set the same option through the CLI or environment.
+Do not combine it with `database`, `--database`, or `BACKLOG_MCP_DATABASE`.
+Relative file paths resolve from the working directory; `~` expands to the home directory.
+The server reads the file at startup; restart it to pick up changed contents. Local CLI clients
+forward the file path to their server subprocess. Generated config keeps the path, without
+embedding the connection string.
+
+Create an empty database or schema first; the configured role needs `USAGE` and `CREATE`
+on the target schema.
+Startup applies PostgreSQL migrations automatically. Standard URL options such as
+`?sslmode=require` pass through to Psycopg. Database URLs are omitted from startup logs.
+Existing SQLite files stay in place; selecting PostgreSQL does not copy their data.
+
+PostgreSQL uses native full-text indexes with the `simple` dictionary. Quoted phrases,
+prefixes (`"token"*`), `AND`, `OR`, `NOT`, and parentheses work on both backends.
+FTS5 column filters, `NEAR`, `+`, and `^` remain SQLite-only and are rejected on PostgreSQL.
+Tokenization, accent handling, snippets, and relevance order can differ between backends.
+Semantic search still uses the bundled local model; PostgreSQL needs no vector extension.
+
 Every global option, and every option of `backlog mcp`, can come from the command line, from
 `BACKLOG_MCP_*` in the environment, or from a TOML config file, in that order. The server options
 form the `[mcp]` table of the file. The options of the other commands are command-line only.
@@ -875,11 +920,14 @@ port = 3009
 
 ## The library
 
-`Backlog` holds project scope and the database lifetime. Tools receive the shared
-`aiosqlite.Connection` and `Transaction` through dependency injection. A transaction
+`Backlog` holds project scope and the database lifetime. Tools receive a shared connection
+through the `Connection` protocol and a `Transaction` through dependency injection. Drivers are
+`aiosqlite` for SQLite and async Psycopg for PostgreSQL. A transaction
 uses `async with transaction:` and commits on success or rolls back on failure.
 The same instance serializes writers on that connection. Transactions must not nest.
-SQL remains in `queries.sql`; there is no `Store` interface.
+SQL remains in `queries.sql` (SQLite), `postgres/queries.sql` (PostgreSQL), and
+`protocol.sql` (shared MCP storage); there is no `Store` interface. PostgreSQL transactions
+take a transaction-scoped advisory lock to preserve the same writer ordering across processes.
 
 Python applications can call tools with these dependencies explicitly:
 
@@ -947,7 +995,8 @@ MIT
 
 ## Database migrations
 
-At startup, the migrator uses the existing aiosqlite connection to apply `src/backlog_mcp/migrations/*.sql` in numeric
+At startup, the migrator uses the existing connection to apply `src/backlog_mcp/migrations/*.sql`
+(SQLite) or `src/backlog_mcp/postgres/migrations/*.sql` (PostgreSQL) in numeric
 order. Filenames use four digits and a topic, for example `0001-initial.sql`.
 The `migrations` table records each applied filename, its SHA-256, and the application time.
 Pending migrations are the set difference of `(path, SHA-256)` pairs, sorted by path.
@@ -957,11 +1006,22 @@ Add a new numbered file for each subsequent schema change.
 INFO logs report the pending count, including `0 migrations needed`, and each file being
 applied. Success is logged only after commit. Failures and transaction rollback are logged.
 
-`0001-initial.sql` creates the complete schema with `IF NOT EXISTS`. It also registers an
+SQLite's `0001-initial.sql` creates the complete schema with `IF NOT EXISTS`. It also registers an
 existing 0.2 database without replacing its records. No manual task-links upgrade is needed.
 The SQL files contain no transaction commands: the migrator applies pending statements and
 records their filenames and checksums in one transaction. An error rolls back the whole pending batch.
 The SQLite writer lock serializes concurrent startup attempts. Migration uses the same connection as the store, including for in-memory databases.
+PostgreSQL uses the transaction advisory lock for the same purpose. Its migrations run as
+complete scripts, preserving dollar-quoted function bodies, and have their own checksum history.
+
+Run the PostgreSQL integration contracts with an isolated schema per test:
+
+```bash
+BACKLOG_TEST_POSTGRES='postgresql://localhost/backlog_test' uv run pytest tests/test_postgres.py
+```
+
+The role must be able to create and drop schemas in that test database. Without this variable,
+PostgreSQL cases are skipped; SQLite cases still run. CI runs both backends.
 
 ## Upgrade from 0.1 to 0.2
 

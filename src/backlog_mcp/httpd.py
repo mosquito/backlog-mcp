@@ -15,7 +15,6 @@ from aiohttp_tiny_mcp import Authentication, Endpoint, Principal, Registry, Unau
 from aiohttp_tiny_mcp.auth.jwt import HMACJWTVerifier, PublicKeyJWTVerifier
 from aiohttp_tiny_mcp.console import Console
 from aiohttp_tiny_mcp.storage.namespaces import namespace
-from aiohttp_tiny_mcp.storage.sqlite import SqliteStorage
 from yarl import URL
 
 from . import webui
@@ -27,6 +26,7 @@ from .auth import (
     user_identity,
 )
 from .backlog import Backlog, register
+from .protocol_storage import ProtocolStorage
 from .server import ACTIVE_REGISTRY, VERSION, persistent_registry, use
 
 log = logging.getLogger(__name__)
@@ -36,7 +36,7 @@ Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 ENDPOINT_PATH = "/mcp"
 CONSOLE_PATH = "/console"
 PRINCIPAL = web.RequestKey("backlog_principal", Principal)
-STORAGE = web.AppKey("backlog_storage", SqliteStorage)
+STORAGE = web.AppKey("backlog_storage", ProtocolStorage)
 
 CONSOLE_ABOUT = (
     "Projects and tasks of this backlog. Tools work on one project at a time; "
@@ -216,7 +216,7 @@ def application(
             for user, _password in accounts:
                 async with backlog.transaction:
                     await register(connection, backlog.actor, user_identity(user), user)
-            log.info("database %s", backlog.database.path)
+            log.info("database %s", backlog.database.label)
             async for _ in storage.cleanup_ctx(app):
                 yield
         finally:

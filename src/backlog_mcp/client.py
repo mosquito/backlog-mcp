@@ -21,9 +21,10 @@ from aiohttp_tiny_mcp.protocol.models import CallToolResult, TextContent, TextRe
 from pydantic import BaseModel
 from yarl import URL
 
-from . import paths, skills
+from . import skills
 from .backlog import checkout_root
 from .computer import check, hostname
+from .connection import is_postgres
 from .models import ProjectBoard, ProjectOut, Projects
 from .names import default_user
 
@@ -168,8 +169,11 @@ def project_reference(reference: str, root: Path) -> str:
 def local_command(options: CLI, computer: str) -> list[str]:
     level = "debug" if options.log_level < logging.INFO else "warning"
     command = [sys.executable, "-m", "backlog_mcp", "--log-level", level]
+    argument, database = options.database_argument()
+    if argument == "--database" and not is_postgres(database):
+        database = str(Path(database).expanduser().resolve())
     for flag, value in (
-        ("--database", (options.database or paths.database_path()).expanduser().resolve()),
+        (argument, database),
         ("--root", (options.root or Path.cwd()).expanduser().resolve()),
         ("--computer", computer),
         ("--project", options.project),

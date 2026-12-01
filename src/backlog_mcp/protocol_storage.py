@@ -1,34 +1,45 @@
-"""Protocol state on the application connection and transaction lock."""
+"""Protocol state on the application's connection and transaction lock."""
 
-from collections.abc import Mapping
+import asyncio
+import json
+import logging
+import time
+from collections.abc import AsyncIterator, Mapping, Sequence
+from contextlib import suppress
+from dataclasses import dataclass, field
 from typing import Any
 
-import aiosqlite
-from aiohttp_tiny_mcp.storage.hub import Cursor, Event
-from aiohttp_tiny_mcp.storage.sessions import SessionRecord
-from aiohttp_tiny_mcp.storage.sqlite import SCHEMA, SqliteHub, SqliteSessionStore, SqliteStorage
+from aiohttp_tiny_mcp.storage.hub import START, Cursor, Event, Hub
+from aiohttp_tiny_mcp.storage.sessions import SessionRecord, SessionStore
+from aiohttp_tiny_mcp.storage.sqlite import SCHEMA
 
 from .backlog import Backlog
+from .connection import Connection
+from .queries import queries
 
 
-class ProtocolStorage(SqliteStorage):
+@dataclass
+class ProtocolStorage:
     """Borrow the connection; only Backlog owns its lifetime."""
 
-    def __init__(self, backlog: Backlog) -> None:
-        super().__init__(backlog.database.path)
-        self.backlog = backlog
+    backlog: Backlog
+    connection: Connection | None = field(default=None, init=False)
+    opening: asyncio.Lock = field(default_factory=asyncio.Lock)
+    event_ttl_seconds: float = 3600.0
+    sweep_seconds: float = 60.0
 
-    async def open(self) -> aiosqlite.Connection:
+    async def open(self) -> Connection:
         async with self.opening:
             connection = await self.backlog.open()
             if self.connection is not connection:
-                async with self.backlog.transaction:
-                    # The dependency owns this schema. Do not use executescript:
-                    # it would commit the transaction before running the schema.
-                    for statement in SCHEMA.split(";"):
-                        if statement.strip():
-                            async with connection.execute(statement):
-                                pass
+                if not self.backlog.database.postgres:
+                    async with self.backlog.transaction:
+                        # PostgreSQL protocol tables belong to its initial migration.
+                        # SQLite retains the dependency's existing protocol schema.
+                        for statement in SCHEMA.split(";"):
+                            if statement.strip():
+                                cursor = await connection.execute(statement)
+                                await cursor.close()
                 self.connection = connection
             return connection
 
@@ -37,23 +48,57 @@ class ProtocolStorage(SqliteStorage):
             self.connection = None
 
     async def sweep(self) -> None:
-        await self.open()
+        connection = await self.open()
         async with self.backlog.transaction:
-            await super().sweep()
+            await queries(connection).mcp_sweep_sessions(connection, now=int(time.time()))
+            await queries(connection).mcp_sweep_events(
+                connection, before=int(time.time() - self.event_ttl_seconds)
+            )
+
+    async def sweeping(self, *, every: float | None = None) -> None:
+        while True:
+            await asyncio.sleep(every if every is not None else self.sweep_seconds)
+            try:
+                await self.sweep()
+            except Exception:
+                logging.getLogger(__name__).exception("Failed to sweep expired MCP state")
+
+    async def cleanup_ctx(self, app: Any) -> AsyncIterator[None]:
+        await self.open()
+        sweeper = asyncio.create_task(self.sweeping())
+        try:
+            yield
+        finally:
+            sweeper.cancel()
+            with suppress(asyncio.CancelledError):
+                await sweeper
+            await self.close()
 
 
-class ProtocolSessions(SqliteSessionStore):
+@dataclass
+class ProtocolSessions(SessionStore):
     storage: ProtocolStorage
 
     async def create(self, session_id: str, data: Mapping[str, Any], *, ttl_seconds: int) -> bool:
-        await self.storage.open()
+        connection = await self.storage.open()
         async with self.storage.backlog.transaction:
-            return await super().create(session_id, data, ttl_seconds=ttl_seconds)
+            return bool(
+                await queries(connection).mcp_create_session(
+                    connection,
+                    session_id=session_id,
+                    data=json.dumps(data),
+                    now=int(time.time()),
+                    ttl=ttl_seconds,
+                )
+            )
 
     async def get(self, session_id: str) -> SessionRecord | None:
-        await self.storage.open()
+        connection = await self.storage.open()
         async with self.storage.backlog.transaction.lock:
-            return await super().get(session_id)
+            row = await queries(connection).mcp_session(
+                connection, session_id=session_id, now=int(time.time())
+            )
+        return SessionRecord(data=json.loads(row["data"]), version=row["version"]) if row else None
 
     async def save(
         self,
@@ -63,42 +108,73 @@ class ProtocolSessions(SqliteSessionStore):
         expected_version: int,
         ttl_seconds: int,
     ) -> bool:
-        await self.storage.open()
+        connection = await self.storage.open()
         async with self.storage.backlog.transaction:
-            return await super().save(
-                session_id, data, expected_version=expected_version, ttl_seconds=ttl_seconds
+            return bool(
+                await queries(connection).mcp_save_session(
+                    connection,
+                    session_id=session_id,
+                    data=json.dumps(data),
+                    expected=expected_version,
+                    now=int(time.time()),
+                    ttl=ttl_seconds,
+                )
             )
 
     async def touch(self, session_id: str, *, ttl_seconds: int) -> bool:
-        await self.storage.open()
+        connection = await self.storage.open()
         async with self.storage.backlog.transaction:
-            return await super().touch(session_id, ttl_seconds=ttl_seconds)
+            return bool(
+                await queries(connection).mcp_touch_session(
+                    connection,
+                    session_id=session_id,
+                    now=int(time.time()),
+                    ttl=ttl_seconds,
+                )
+            )
 
     async def delete(self, session_id: str) -> None:
-        await self.storage.open()
+        connection = await self.storage.open()
         async with self.storage.backlog.transaction:
-            await super().delete(session_id)
+            await queries(connection).mcp_delete_session(connection, session_id=session_id)
 
 
-class ProtocolHub(SqliteHub):
+@dataclass
+class ProtocolHub(Hub):
     storage: ProtocolStorage
+    look_again: float = 0.25
 
     async def publish(self, topic: str, message: Mapping[str, Any]) -> Cursor:
-        await self.storage.open()
+        connection = await self.storage.open()
         async with self.storage.backlog.transaction:
-            return await super().publish(topic, message)
+            event_id = await queries(connection).mcp_publish(
+                connection, topic=topic, message=json.dumps(message), now=int(time.time())
+            )
+        return str(event_id)
 
     async def position(self, topic: str) -> Cursor:
-        await self.storage.open()
+        connection = await self.storage.open()
         async with self.storage.backlog.transaction.lock:
-            return await super().position(topic)
+            event_id = await queries(connection).mcp_position(connection, topic=topic)
+        return str(event_id) if event_id is not None else START
 
     async def after(self, topic: str, cursor: Cursor) -> list[Event]:
-        await self.storage.open()
+        connection = await self.storage.open()
         async with self.storage.backlog.transaction.lock:
-            return await super().after(topic, cursor)
+            rows = queries(connection).mcp_after(connection, topic=topic, cursor=int(cursor or 0))
+            return [Event(str(row["id"]), json.loads(row["message"])) async for row in rows]
+
+    async def poll(self, topic: str, cursor: Cursor, *, timeout: float) -> Sequence[Event]:
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
+        while True:
+            if found := await self.after(topic, cursor):
+                return found
+            if (left := deadline - loop.time()) <= 0:
+                return []
+            await asyncio.sleep(min(self.look_again, left))
 
     async def delete(self, topic: str) -> None:
-        await self.storage.open()
+        connection = await self.storage.open()
         async with self.storage.backlog.transaction:
-            await super().delete(topic)
+            await queries(connection).mcp_delete_topic(connection, topic=topic)

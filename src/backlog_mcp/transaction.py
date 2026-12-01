@@ -5,20 +5,28 @@ from dataclasses import dataclass
 from types import TracebackType
 from typing import Self
 
-import aiosqlite
+from psycopg import AsyncConnection
+
+from .connection import Connection
 
 
 @dataclass
 class Transaction:
-    connection: aiosqlite.Connection
+    connection: Connection
     lock: asyncio.Lock
 
     async def __aenter__(self) -> Self:
         await self.lock.acquire()
         try:
             # Transaction control is an inline SQL exception; other queries belong in queries.sql.
-            cursor = await self.connection.execute("BEGIN IMMEDIATE")
+            postgres = isinstance(self.connection, AsyncConnection)
+            cursor = await self.connection.execute("BEGIN" if postgres else "BEGIN IMMEDIATE")
             await cursor.close()
+            if postgres:
+                # Match SQLite's writer serialization across server processes. This also
+                # protects read/check/write operations such as claims and cycle detection.
+                cursor = await self.connection.execute("SELECT pg_advisory_xact_lock(1112296275)")
+                await cursor.close()
         except BaseException:
             try:
                 # Cancellation can arrive after SQLite queued BEGIN on its worker thread.
