@@ -21,13 +21,15 @@ from aiohttp_tiny_mcp import Extension
 from aiohttp_tiny_mcp.protocol.core import Failure, FailureKind, Rejected
 from aiohttp_tiny_mcp.protocol.models import ResultModel
 from numpy.typing import NDArray
+from psycopg import AsyncConnection
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from . import backlog as scope
 from .backlog import Backlog
+from .connection import Connection
 from .database import Database
 from .models import Actor, CommentOut, NoteOut, ProjectOut, Status, TaskOut
-from .queries import QUERIES
+from .queries import queries
 from .records import Comment, Note, Project, Task
 from .transaction import Transaction
 
@@ -206,7 +208,7 @@ def document(record: Task | Note) -> str:
 
 @dataclass(slots=True)
 class VectorIndex:
-    """Only record IDs and vectors; record contents stay in SQLite."""
+    """Only record IDs and vectors; record contents stay in the database."""
 
     ids: list[int]
     vectors: NDArray[np.float32]
@@ -355,7 +357,7 @@ def build_indexes(previous: Indexes | None, changes: list[Change], *, replace: b
 
 
 async def snapshot(
-    backlog: Backlog, connection: aiosqlite.Connection
+    backlog: Backlog, connection: Connection
 ) -> tuple[list[Task], list[Note], list[Comment], list[Project]]:
     from . import server
 
@@ -374,7 +376,7 @@ class IndexState:
 
 @dataclass
 class Indexer:
-    connection: aiosqlite.Connection
+    connection: Connection
     transaction: Transaction
     pending: deque[Change | None] = field(default_factory=deque)
     states: dict[str, IndexState] = field(default_factory=dict)
@@ -410,7 +412,7 @@ class Indexer:
                                 updates = []
                                 allowed = {
                                     project_id: bool(
-                                        await QUERIES.membership(
+                                        await queries(self.connection).membership(
                                             self.connection,
                                             project_id=project_id,
                                             principal=state.backlog.principal,
@@ -484,17 +486,18 @@ async def stop(database: Database) -> None:
             await indexer.worker
 
 
-async def data_version(connection: aiosqlite.Connection) -> int:
+async def data_version(connection: Connection) -> int:
+    if isinstance(connection, AsyncConnection):
+        return int(await queries(connection).data_version(connection))
     # Cache invalidation is an inline PRAGMA exception; data queries belong in queries.sql.
-    async with connection.execute("PRAGMA data_version") as cursor:
-        row = await cursor.fetchone()
+    cursor = await connection.execute("PRAGMA data_version")
+    row = await cursor.fetchone()
+    await cursor.close()
     assert row is not None
     return int(row[0])
 
 
-async def indexes(
-    backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
-) -> Indexes:
+async def indexes(backlog: Backlog, connection: Connection, transaction: Transaction) -> Indexes:
     """Wait for the first index only; later searches use the last completed snapshot."""
     indexer = indexers.setdefault(backlog.database, Indexer(connection, transaction))
     state = indexer.states.setdefault(backlog.principal, IndexState(backlog))
@@ -566,7 +569,7 @@ def split_query(query: str) -> tuple[str | None, str | None]:
 
 
 async def search(
-    args: Search, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: Search, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Matches:
     """Preserve exact text matches before fusing only semantic formulations."""
     modes = [split_query(text.strip()) for text in args.query]
@@ -617,7 +620,7 @@ def merge_matches(results: list[Matches], limit: int) -> Matches:
 
 
 async def search_mode(
-    args: Search, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: Search, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Matches:
     """Choose text or vector search, then fetch accessible records."""
     from . import server
