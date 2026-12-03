@@ -1,10 +1,11 @@
 # Installation
 
-Install backlog-mcp on your computer with uv, or run the HTTP server in a container or in
-Kubernetes. The server in a container serves the [remote scenario](http.md); install the
-package on each computer too when you want the `backlog` command there.
+Install backlog-mcp with uv, in Docker or in Kubernetes. The uv installation gives the
+`backlog` command, the stdio server and the HTTP server. The container image and the Helm
+chart run only the HTTP server; install the package with uv on each computer where you want
+the `backlog` command.
 
-## On your computer with uv
+## With uv
 
 The project requires Python 3.14 or later. [uv](https://docs.astral.sh/uv/) installs the
 package and a suitable Python into an isolated environment:
@@ -27,6 +28,21 @@ Next steps:
 
 - [Local MCP server over stdio](stdio.md): register the server with an agent on this computer.
 - [Command line](cli.md): use the `backlog` command, with a local database or a remote server.
+
+### Run the HTTP server from the uv installation
+
+The same installation runs the [remote server](http.md) on a host:
+
+```bash
+backlog-mcp --protocol=http --http-listen=0.0.0.0 --auth-basic=alice:secret
+```
+
+Run it under a service manager, such as a systemd unit, so that it starts again after a
+restart. The server keeps the data in one SQLite file, by default
+`~/.local/share/backlog-mcp/backlog.sqlite3` of the user that runs it. Give another path with
+`BACKLOG_MCP_DATABASE`, or with `backlog --database PATH mcp`; `backlog-mcp` does not accept the
+global option `--database`. See [Where the data lives](data.md). Keep the file on a
+local disk, back it up, and run one server for one file.
 
 ## In Docker
 
