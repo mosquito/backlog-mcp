@@ -59,6 +59,9 @@ allowed_origin = ["https://backlog.example.com"]
 
 The options of the other commands, such as `backlog task list`, are command-line only.
 
+To make every `backlog` command use a remote server, see
+[Always use a remote server](cli.md#always-use-a-remote-server).
+
 ## Precedence
 
 Each option gets its value from the first source that sets it:

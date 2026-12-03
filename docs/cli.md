@@ -85,6 +85,59 @@ In remote mode, the command tells the server which computer it runs on. It adds 
 the query of the endpoint URL. `--computer` overrides a `computer` that the URL already holds.
 Without both, the command uses the local computer name.
 
+### Always use a remote server
+
+Put the server in your user configuration file, and every `backlog` command uses it without
+options. The command reads these files in this order; a later file overrides the keys that it
+sets:
+
+| File | Scope |
+| --- | --- |
+| `/etc/backlog-mcp/config.toml` | Every user of the computer. |
+| `$XDG_CONFIG_HOME/backlog-mcp/config.toml`, by default `~/.config/backlog-mcp/config.toml` | Your user. |
+| `.backlog-mcp.toml` in the working directory | One checkout. |
+| The file that `--config FILE` names | One command. |
+
+A missing file is skipped. Environment variables and command-line options override every file.
+See [Where the data lives](data.md#config-files) for the details.
+
+Write the keys at the top of the file, before any table. With Basic authentication:
+
+```toml
+# ~/.config/backlog-mcp/config.toml
+url = "https://backlog.example/mcp"
+user = "alice"
+password = "secret"
+computer = "laptop"
+```
+
+With a JWT, give `token` instead of `user` and `password`:
+
+```toml
+url = "https://backlog.example/mcp"
+token = "eyJhbGciOi..."
+computer = "laptop"
+```
+
+`computer` is the name of this computer on the server. The command adds it to the endpoint URL,
+so the server knows where your checkouts are. Use the same name in the agent configuration of
+this computer.
+
+The file holds a secret, so make it readable only for you:
+
+```bash
+chmod 600 ~/.config/backlog-mcp/config.toml
+```
+
+Check the result. `backlog whoami` prints the user, the authentication type and the computer
+that the server sees:
+
+```bash
+backlog whoami
+```
+
+To run one command against the local database, give `--url ''`.
+
 ## Select a project
 
 Most commands work on one project. The command selects it in this order:
