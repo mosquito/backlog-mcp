@@ -775,7 +775,7 @@ modify files.
 
 ### Skills
 
-Two written skills ship with the server: `triage` and `planning`. A skill is text — the
+Three written skills ship with the server: `planning`, `autopilot` and `triage`. A skill is text — the
 instructions a client loads before it works, and the reference files those instructions cite.
 Nothing is executed: the client reads the instructions and the tools above do the work.
 

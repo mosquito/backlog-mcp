@@ -59,7 +59,7 @@ def test_body_is_everything_below_the_frontmatter() -> None:
 def test_bundled_skills_load_with_the_library_loader() -> None:
     loaded = skills.load()
     assert loaded.name == skills.EXTENSION
-    for name in ("planning", "triage"):
+    for name in ("autopilot", "planning", "triage"):
         text = (skills.ROOT / name / skills.MANIFEST).read_text(encoding="utf-8")
         assert skills.body(text)
         assert not skills.body(text).startswith("---")
@@ -73,7 +73,11 @@ async def test_discover_reports_the_skills_extension(skill_client: BaseClient) -
 
 async def test_skills_list_names_every_skill_with_its_files(skill_client: BaseClient) -> None:
     result = await skill_client.request_method("skills/list")
-    assert [item["frontmatter"]["name"] for item in result["skills"]] == ["planning", "triage"]
+    assert [item["frontmatter"]["name"] for item in result["skills"]] == [
+        "autopilot",
+        "planning",
+        "triage",
+    ]
     for item in result["skills"]:
         assert item["uri"].startswith(skills.SCHEME)
         assert item["frontmatter"]["description"]
@@ -113,7 +117,11 @@ async def test_extension_errors_are_protocol_errors(
 async def test_the_files_of_a_skill_are_plain_resource_reads(client: BaseClient) -> None:
     """Every revision reads the list, the root of a skill and its files at the same URIs."""
     listing = json.loads((await read(client, skills.LIST_URI)).text)
-    assert [item["frontmatter"]["name"] for item in listing["skills"]] == ["planning", "triage"]
+    assert [item["frontmatter"]["name"] for item in listing["skills"]] == [
+        "autopilot",
+        "planning",
+        "triage",
+    ]
     triage = next(item for item in listing["skills"] if item["uri"] == TRIAGE)
     root = json.loads((await read(client, triage["root"])).text)
     assert root["uri"] == TRIAGE
