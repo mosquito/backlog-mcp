@@ -1,8 +1,24 @@
 # backlog-mcp
 
-A task tracker and a memory for AI agents. Agents use it through the Model Context Protocol
-(MCP): they file tasks, claim them, comment on their progress, and save the agreements that they
-must remember between sessions. People use the same data from the terminal and from a browser.
+A task tracker and a memory for AI agents over the Model Context Protocol (MCP). People use the
+same data from the terminal and from a browser.
+
+A project has many participants, and each of them works with agents. backlog-mcp keeps what
+the agents did and why in one place, and its semantic search gives it to every agent of every
+participant: an agent asks a question in its own words and gets the tasks that answer it.
+
+```text
+Anna:   Why are the sign-in rate limits kept in a database table?
+        Redis is the usual choice.
+
+Agent:  Michael built it this way in task #42. Redis was considered and
+        rejected: the team does not run Redis in production and did not
+        want to add a service for one feature.
+```
+
+Anna's agent never saw this code or Michael's conversation. It made one semantic search in the
+backlog; the search matches meaning, not words, and runs on a model that ships with the package.
+[How it works](https://mosquito.github.io/backlog-mcp/#how-it-works).
 
 Documentation: https://mosquito.github.io/backlog-mcp/
 
