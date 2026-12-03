@@ -19,6 +19,9 @@ dependencies = [
     "rtoml>=0.13.0",
 ]
 
+[project.urls]
+Documentation = "https://mosquito.github.io/backlog-mcp/"
+
 [project.scripts]
 backlog = "backlog_mcp.cli:main"
 backlog-mcp = "backlog_mcp.cli:server_main"

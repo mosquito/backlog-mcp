@@ -34,8 +34,9 @@ backlog mcp --protocol=http --auth-basic=alice:secret
 ```
 
 **Command line.** The `backlog` command works with a local database or with a remote server.
-See [Command line](https://mosquito.github.io/backlog-mcp/cli.html); to make every command use
-the remote server, put `url` and the credentials into `~/.config/backlog-mcp/config.toml`.
+See [Command line](https://mosquito.github.io/backlog-mcp/cli.html). To make every command use
+the remote server, put `url` and the credentials into `~/.config/backlog-mcp/config.toml`; see
+[Always use a remote server](https://mosquito.github.io/backlog-mcp/cli.html#always-use-a-remote-server).
 
 ```bash
 backlog task add "Fix the login form"
