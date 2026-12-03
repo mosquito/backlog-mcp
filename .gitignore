@@ -1,3 +1,6 @@
 # The global ignore file hides every dotfile; these belong to the project.
 !.gitignore
 !.github/
+
+# Sphinx output.
+docs/_build/
