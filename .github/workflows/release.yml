@@ -174,3 +174,31 @@ jobs:
           "$RUNNER_TEMP/backlog-mcp-${RELEASE_VERSION}.tgz"
           --clobber
           --repo "$GITHUB_REPOSITORY"
+
+  pypi:
+    # PyPI trusted publishing: no token is stored. The publisher on pypi.org must name
+    # this repository, this workflow file and the `pypi` environment.
+    needs: test
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/backlog-tiny-mcp/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      # The wheel carries the model weights and the vendored JavaScript from Git LFS.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: ${{ github.sha }}
+          lfs: true
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+
+      - name: Set version from tag
+        run: uv version "${GITHUB_REF_NAME#v}"
+
+      - run: uv build
+
+      - run: uv publish

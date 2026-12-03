@@ -8,10 +8,10 @@ over stdin and stdout. Nothing listens on the network. The data stays in a local
 Install the package as a uv tool:
 
 ```bash
-uv tool install backlog-mcp
+uv tool install backlog-tiny-mcp
 ```
 
-The package installs two commands: `backlog` and `backlog-mcp`.
+The package `backlog-tiny-mcp` installs two commands: `backlog` and `backlog-mcp`.
 
 ## The server command
 

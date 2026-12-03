@@ -25,11 +25,12 @@ Documentation: https://mosquito.github.io/backlog-mcp/
 ## Install
 
 ```bash
-uv tool install backlog-mcp
+uv tool install backlog-tiny-mcp
 ```
 
-The package installs two commands: `backlog` and `backlog-mcp`. To run the server in Docker or
-Kubernetes, see [Installation](https://mosquito.github.io/backlog-mcp/install.html).
+The package on PyPI is `backlog-tiny-mcp`; it installs two commands: `backlog` and
+`backlog-mcp`. To run the server in Docker or Kubernetes, see
+[Installation](https://mosquito.github.io/backlog-mcp/install.html).
 
 ## Choose how to run it
 

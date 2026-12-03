@@ -1,5 +1,5 @@
 [project]
-name = "backlog-mcp"
+name = "backlog-tiny-mcp"
 version = "0.35.0"
 description = "A project backlog over MCP: projects scoped to directories, tasks scoped to projects"
 readme = "README.md"
@@ -29,6 +29,10 @@ backlog-mcp = "backlog_mcp.cli:server_main"
 [build-system]
 requires = ["uv_build>=0.12.9,<0.13.0"]
 build-backend = "uv_build"
+
+# The PyPI name differs from the import package: `backlog-mcp` on PyPI is another project.
+[tool.uv.build-backend]
+module-name = "backlog_mcp"
 
 [dependency-groups]
 dev = [

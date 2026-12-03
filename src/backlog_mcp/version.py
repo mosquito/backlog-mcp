@@ -6,7 +6,7 @@ from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
 
 try:
-    VERSION = version("backlog-mcp")
+    VERSION = version("backlog-tiny-mcp")
 except PackageNotFoundError:
     VERSION = "0.0.0"
 
