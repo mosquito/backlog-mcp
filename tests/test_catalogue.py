@@ -3,6 +3,7 @@
 import asyncio
 import json
 import sys
+from typing import Any
 
 import pytest
 from aiohttp.test_utils import TestServer
@@ -13,7 +14,7 @@ from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 
 from backlog_mcp.client import stop
 from backlog_mcp.httpd import application
-from backlog_mcp.server import registry
+from backlog_mcp.server import WEBSITE, registry
 from backlog_mcp.version import VERSION
 
 
@@ -24,6 +25,16 @@ def check_catalogue(result):
     assert "nextCursor" not in result
     # Older revisions omit output schemas, so their catalogues are smaller.
     assert len(json.dumps(result, ensure_ascii=False).encode()) < 8 * 1024 * 1024
+
+
+def check_identity(info: dict[str, Any], version: str) -> None:
+    """Revisions from 2025-11-25 add the icons and the website of the server."""
+    assert (info["name"], info["version"]) == ("backlog", VERSION)
+    if version >= "2025-11-25":
+        assert info["websiteUrl"] == WEBSITE
+        assert [icon["theme"] for icon in info["icons"]] == ["light", "dark"]
+    else:
+        assert "icons" not in info and "websiteUrl" not in info
 
 
 @pytest.mark.parametrize("version", AdapterSet.default().versions)
@@ -38,7 +49,7 @@ async def test_http_catalogue_is_complete(backlog, version):
             initialized.get("serverInfo")
             or initialized["_meta"]["io.modelcontextprotocol/serverInfo"]
         )
-        assert info == {"name": "backlog", "version": VERSION}
+        check_identity(info, version)
         check_catalogue(await client.request(Operation.LIST_TOOLS, ListParams()))
 
 
@@ -62,7 +73,7 @@ async def test_stdio_catalogue_is_complete(version):
             initialized.get("serverInfo")
             or initialized["_meta"]["io.modelcontextprotocol/serverInfo"]
         )
-        assert info == {"name": "backlog", "version": VERSION}
+        check_identity(info, version)
         check_catalogue(await client.request(Operation.LIST_TOOLS, ListParams()))
     finally:
         await stop(process)

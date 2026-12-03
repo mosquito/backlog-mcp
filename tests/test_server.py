@@ -779,6 +779,11 @@ async def test_search_separates_quoted_text_and_vector_matches(client: BaseClien
     assert [item["id"] for item in limited["memory"]] == [note["id"]]
 
 
+def asked(result: object) -> bool:
+    """True when a tool result carries a question for the user instead of an outcome."""
+    return isinstance(result, dict) and "dev.aiohttp-tiny-mcp/inputRequired" in result["_meta"]
+
+
 @pytest.mark.parametrize("entity", ["task", "note"])
 async def test_cross_project_delete_requires_capable_client(backlog: Backlog, entity: str) -> None:
     async with connect(registry, adapter="2024-11-05") as client:
@@ -795,9 +800,9 @@ async def test_cross_project_delete_requires_capable_client(backlog: Backlog, en
             assert task is not None
             assert task.status == Status.DELETED
         else:
+            # 2024-11-05 has no elicitation; the question comes back in the tool result.
             result = await client.call_tool("memory_delete", {"id": saved["id"]})
-            assert isinstance(result, CallToolResult) and result.is_error
-            assert "cannot ask" in str(result.content)
+            assert asked(result)
             assert (await call(client, "memory_get", id=saved["id"]))["title"] == "Elsewhere"
 
 
@@ -810,9 +815,7 @@ async def test_note_delete_with_no_project_chosen_needs_a_question(backlog: Back
             assert isinstance(result, CallToolResult) and result.is_error
             app = await call(client, "project_save", root="/srv/app", name="App")
             saved = await call(client, "memory_save", title="Nowhere", project=app["slug"])
-            refused = await client.call_tool("memory_delete", {"id": saved["id"]})
-            assert isinstance(refused, CallToolResult) and refused.is_error
-            assert "cannot ask" in str(refused.content)
+            assert asked(await client.call_tool("memory_delete", {"id": saved["id"]}))
             assert (
                 await operations.read_note(await backlog.open(), backlog.actor, saved["id"])
                 is not None
@@ -860,7 +863,8 @@ async def test_whoami_does_not_create_a_project(client: BaseClient, backlog: Bac
 
     result = await client.call_tool("whoami", {})
     assert not result.is_error
-    assert result.structured_content == {
+    # Revisions before 2025-06-18 carry the result as text only.
+    assert (result.structured_content or json.loads(result.content[0].text)) == {
         "principal": f"{LOCAL_PRINCIPAL}@here",
         "handle": "local",
         "auth_type": "none",

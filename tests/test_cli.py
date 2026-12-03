@@ -16,6 +16,7 @@ from yarl import URL
 
 from backlog_mcp import cli, render
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.client import Connection
 from backlog_mcp.models import Priority, Status
 from backlog_mcp.records import Note, Task
 
@@ -249,7 +250,10 @@ async def test_an_empty_library_says_so(
 ) -> None:
     from aiohttp.test_utils import TestServer
 
-    monkeypatch.setattr(cli.skills, "library", cli.skills.Library(tmp_path / "empty"))
+    async def nothing(self: object) -> list[object]:
+        return []
+
+    monkeypatch.setattr(Connection, "skills", nothing)
     monkeypatch.setattr(cli.paths, "config_files", list)
     async with TestServer(cli.httpd.application(backlog, console=False)) as server:
         code = await asyncio.to_thread(

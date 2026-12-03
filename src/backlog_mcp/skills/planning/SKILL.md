@@ -1,6 +1,6 @@
 ---
 name: planning
-description: Turn a request into tasks on the backlog: search for relevant knowledge first, always consult notes when uncertain, always work through tasks, one outcome per task, ordered, with user-provided constraints retained when unavailable elsewhere.
+description: "Turn a request into tasks on the backlog: search for relevant knowledge first, always consult notes when uncertain, always work through tasks, one outcome per task, ordered, with user-provided constraints retained when unavailable elsewhere."
 ---
 
 # Plan work on the backlog
