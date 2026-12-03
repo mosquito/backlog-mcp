@@ -25,7 +25,7 @@ coverage:
 	uv run pytest --cov=backlog_mcp --cov-report=term-missing
 
 docs:
-	uv run sphinx-build -W --keep-going -b html docs docs/_build
+	$(MAKE) -C docs html
 
 serve:
 	uv run backlog mcp --protocol=http --http-listen=127.0.0.1 --http-port=3009
