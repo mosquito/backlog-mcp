@@ -39,6 +39,17 @@ The image runs `backlog-mcp` over HTTP:
 - It keeps the database in `/data/backlog.sqlite3`. `/data` is a volume.
 - It runs as the user `65532`, not as root.
 
+:::{warning}
+The server keeps every project, task, comment and note in one SQLite file,
+`/data/backlog.sqlite3`. Always mount a named volume or a host directory at `/data`.
+Without a mount, Docker puts the file in an anonymous volume. `docker run --rm`,
+`docker rm -v` and `docker compose down -v` delete that volume, and all the data with it.
+
+Run one container for one database. SQLite allows one writing server; two containers on the
+same volume corrupt or lock the data. Keep the volume on a local disk: SQLite locks are not
+reliable on network file systems such as NFS.
+:::
+
 Start it with a named volume and at least one Basic account:
 
 ```bash
@@ -71,6 +82,17 @@ The repository has a Helm chart in `charts/backlog-mcp`. Releases publish it as
 - One replica with the `Recreate` strategy, because SQLite does not support several writers.
 - A 1 GiB `ReadWriteOnce` volume for `/data`. The volume stays when you uninstall the release.
 - HTTP only. Terminate TLS at the ingress.
+
+:::{warning}
+The data is one SQLite file on that volume. Keep `persistence.enabled=true`, which is the
+default. With `persistence.enabled=false`, `/data` is an `emptyDir`, and the next restart or
+rescheduling of the Pod deletes all the data. The chart always runs one replica, because
+SQLite allows one writing server.
+
+Choose a storage class with block or local storage. SQLite locks are not reliable on network
+file systems such as NFS. To keep an existing volume, give its claim in
+`persistence.existingClaim`; `persistence.storageClass` and `persistence.size` set a new one.
+:::
 
 The chart needs Kubernetes 1.25 or later and Helm 3.12 or later. It does not hold credentials:
 create a Secret with the Basic accounts first.
