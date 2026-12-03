@@ -226,21 +226,4 @@ export BACKLOG_MCP_HTTP_ALLOWED_ORIGIN='["https://backlog.example", "https://bac
 
 ## Run it in a container
 
-The repository has a `Dockerfile`. The image runs `backlog-mcp` over HTTP on port `3009`,
-listens on `0.0.0.0` inside the container, and keeps the database in the volume `/data`.
-Release builds publish the image as `ghcr.io/mosquito/backlog-mcp`. To build it locally, run
-`make docker-build`; the result is `backlog-mcp:local`.
-
-```bash
-docker run -d --name backlog \
-  -p 127.0.0.1:3009:3009 \
-  -v backlog-data:/data \
-  -e BACKLOG_MCP_AUTH_BASIC='alice:secret' \
-  ghcr.io/mosquito/backlog-mcp:latest
-```
-
-Configure the server with the `BACKLOG_MCP_*` variables from the table above. Put a reverse
-proxy with TLS in front of the container before you publish the port on other addresses.
-
-For Kubernetes, the repository has a Helm chart in `charts/backlog-mcp`. Its `README.md`
-describes the values.
+To run the server in Docker or in Kubernetes, see [Installation](install.md).

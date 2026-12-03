@@ -12,7 +12,8 @@ Documentation: https://mosquito.github.io/backlog-mcp/
 uv tool install backlog-mcp
 ```
 
-The package installs two commands: `backlog` and `backlog-mcp`.
+The package installs two commands: `backlog` and `backlog-mcp`. To run the server in Docker or
+Kubernetes, see [Installation](https://mosquito.github.io/backlog-mcp/install.html).
 
 ## Choose how to run it
 
@@ -33,7 +34,8 @@ backlog mcp --protocol=http --auth-basic=alice:secret
 ```
 
 **Command line.** The `backlog` command works with a local database or with a remote server.
-See [Command line](https://mosquito.github.io/backlog-mcp/cli.html).
+See [Command line](https://mosquito.github.io/backlog-mcp/cli.html); to make every command use
+the remote server, put `url` and the credentials into `~/.config/backlog-mcp/config.toml`.
 
 ```bash
 backlog task add "Fix the login form"
