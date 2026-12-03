@@ -20,6 +20,7 @@ and from a browser.
 stdio
 http
 cli
+cli-reference
 ```
 
 ```{toctree}
