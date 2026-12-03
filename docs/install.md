@@ -24,6 +24,35 @@ uv tool upgrade backlog-mcp
 uv tool uninstall backlog-mcp
 ```
 
+### Configuration file
+
+`backlog` and `backlog-mcp` need no configuration file. To keep settings, write a TOML file. The
+commands read these files in this order, and a later file overrides the keys that it sets:
+
+| File | Scope |
+| --- | --- |
+| `/etc/backlog-mcp/config.toml` | Every user of the computer. |
+| `~/.config/backlog-mcp/config.toml` (`$XDG_CONFIG_HOME/backlog-mcp/config.toml`) | Your user. |
+| `.backlog-mcp.toml` in the working directory | One checkout. |
+| The file that `--config FILE` names | One command. |
+
+A missing file is skipped. Environment variables and command-line options override every file.
+
+`--generate-config` writes a template with every option and its description. The options that
+you give before it are written active; the others are written as comments:
+
+```bash
+mkdir -p ~/.config/backlog-mcp
+backlog --computer laptop --generate-config ~/.config/backlog-mcp/config.toml
+```
+
+The command replaces an existing file. The data is in `~/.local/share/backlog-mcp/backlog.sqlite3`
+(`$XDG_DATA_HOME/backlog-mcp/backlog.sqlite3`); the `database` key moves it.
+
+To make every `backlog` command use a remote server, put the server URL and the credentials into
+this file; see [Always use a remote server](cli.md#always-use-a-remote-server).
+[Where the data lives](data.md) describes every key and the environment variables.
+
 Next steps:
 
 - [Local MCP server over stdio](stdio.md): register the server with an agent on this computer.
