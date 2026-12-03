@@ -94,14 +94,11 @@ pass.
 
 ## Where the tests live
 
-pytest collects tests from `tests/` and `README.md`, as set by `testpaths` in
-`pyproject.toml`. A fenced `python` block in `README.md` becomes a test through
-[markdown-pytest](https://pypi.org/project/markdown-pytest/) when an HTML comment such as
-`<!-- name: test_example -->` is on the line before the fence.
+pytest collects tests from `tests/`, as set by `testpaths` in `pyproject.toml`.
 
-The pages of this site hold no tests. `tests/test_docs.py` reads them and checks that each
-`backlog` command, each option and each `BACKLOG_MCP_*` variable that they name exists in the
-help of the command line. Run it after you change a page or an option:
+The pages of this site and `README.md` hold no tests. `tests/test_docs.py` reads them and
+checks that each `backlog` command, each option and each `BACKLOG_MCP_*` variable that they
+name exists in the help of the command line. Run it after you change a page or an option:
 
 ```bash
 uv run pytest tests/test_docs.py

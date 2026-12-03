@@ -15,7 +15,8 @@ import pytest
 from backlog_mcp import cli
 
 DOCS = Path(__file__).parent.parent / "docs"
-PAGES = sorted(DOCS.glob("*.md"))
+#: The pages of the site and README.md, which is the entry page on GitHub and PyPI.
+PAGES = [*sorted(DOCS.glob("*.md")), DOCS.parent / "README.md"]
 
 #: A fenced block, its language tag and its text.
 FENCE = re.compile(r"^```(\w*)[^\n]*\n(.*?)^```", re.MULTILINE | re.DOTALL)
