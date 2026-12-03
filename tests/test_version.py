@@ -69,5 +69,5 @@ def test_package_metadata_matches_runtime_version() -> None:
     project = Path(__file__).resolve().parents[1] / "pyproject.toml"
     metadata = tomllib.loads(project.read_text())
     assert metadata["project"]["version"] == VERSION
-    assert version("backlog-mcp") == VERSION
+    assert version("backlog-tiny-mcp") == VERSION
     assert "+" not in VERSION

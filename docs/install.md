@@ -11,17 +11,18 @@ The project requires Python 3.14 or later. [uv](https://docs.astral.sh/uv/) inst
 package and a suitable Python into an isolated environment:
 
 ```bash
-uv tool install backlog-mcp
+uv tool install backlog-tiny-mcp
 ```
 
-The package installs two commands: `backlog` and `backlog-mcp`. `uv tool dir --bin` prints the
+The package on PyPI is `backlog-tiny-mcp`. The name `backlog-mcp` on PyPI belongs to another
+project. The package installs two commands: `backlog` and `backlog-mcp`. `uv tool dir --bin` prints the
 directory that holds them; it must be on your `PATH`.
 
 To upgrade to the latest release, or to remove the package:
 
 ```bash
-uv tool upgrade backlog-mcp
-uv tool uninstall backlog-mcp
+uv tool upgrade backlog-tiny-mcp
+uv tool uninstall backlog-tiny-mcp
 ```
 
 ### Configuration file
