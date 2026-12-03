@@ -122,17 +122,20 @@ class Connection:
         return await self.call(ProjectBoard, "project_board", project=reference)
 
     async def skills(self) -> list[RemoteSkill]:
+        """Read the skill list, then the root resource of each skill for its file manifest."""
         content = await self.read(skills.LIST_URI)
-        entries = json.loads(content.text)
-        return [
-            RemoteSkill(
-                name=item["frontmatter"]["name"],
-                uri=item["uri"],
-                description=item["frontmatter"].get("description", ""),
-                files=item["resources"],
+        found = []
+        for item in json.loads(content.text)["skills"]:
+            entry = json.loads((await self.read(item["root"])).text)
+            found.append(
+                RemoteSkill(
+                    name=item["frontmatter"]["name"],
+                    uri=item["uri"],
+                    description=item["frontmatter"].get("description", ""),
+                    files=entry["resources"],
+                )
             )
-            for item in entries
-        ]
+        return found
 
     async def read(self, uri: str) -> TextResourceContents:
         async with asyncio.timeout(self.timeout):

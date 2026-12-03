@@ -775,28 +775,22 @@ modify files.
 
 ### Skills
 
-Two written skills ship with the server: `triage` and `planning`. A skill is text — the
+Three written skills ship with the server: `planning`, `autopilot` and `triage`. A skill is text — the
 instructions a client loads before it works, and the reference files those instructions cite.
 Nothing is executed: the client reads the instructions and the tools above do the work.
 
-A client that speaks the `io.modelcontextprotocol/skills` extension of MCP `2026-07-28` finds
-them with `skills/list` and `skills/get`, then reads each file with `resources/read`. The same
-data is also readable as plain resources on that revision:
+The server publishes them through the `io.modelcontextprotocol/skills` extension of
+aiohttp-tiny-mcp. A client calls `skills/list` and `skills/get`, then reads each file with
+`resources/read`. The same data is readable as plain resources on every revision:
 
 | URI | What |
 | --- | --- |
-| `backlog://skills` | Every skill: the URI of its instructions, its frontmatter, and its files with SHA-256 digests and sizes |
-| `backlog://skills/<name>` | One skill, described the same way |
+| `skills://list` | Every skill: the URI of its instructions, the URI of its root and its frontmatter |
+| `skill://<name>` | One skill: its frontmatter and its files with SHA-256 digests and sizes |
 | `skill://<name>/SKILL.md` | The instructions, frontmatter first |
-| `skill://<name>/references/<file>` | One text file the instructions cite |
+| `skill://<name>/{+path}` | One file of the skill, for example `references/<file>` |
 
-On older revisions, read
-`mcp-extensions://io.modelcontextprotocol/skills/skills/list` with `resources/read`.
-Its entries include namespaced file URIs. For details, read
-`mcp-extensions://io.modelcontextprotocol/skills/skills/get?params=<encoded-json>`;
-the JSON object is `{"uri": "<skill-uri>"}`, percent-encoded as one query value.
-On older revisions, select these URIs under **Resources** and **Resource templates**.
-The console shows native **Extensions** and **Skills** only on MCP `2026-07-28`.
+The server reads the skill files once, at start. A changed file takes effect after a restart.
 
 Every registered extension method gets a compatibility resource automatically.
 File templates belong to the extension.

@@ -12,7 +12,16 @@ from importlib.resources import files
 from typing import Any, Literal
 
 import aiosqlite
-from aiohttp_tiny_mcp import Authentication, Exchange, Extension, Hint, NeedInput, Registry, elicit
+from aiohttp_tiny_mcp import (
+    Authentication,
+    Exchange,
+    Extension,
+    Hint,
+    Icons,
+    NeedInput,
+    Registry,
+    elicit,
+)
 from aiohttp_tiny_mcp.protocol.models import CompleteParams, TextResourceContents
 from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
 from pydantic import BaseModel, Field, field_serializer
@@ -116,8 +125,12 @@ resources/templates/list, or mcp_resources_list in tool mode.
 #: The backlog the handlers work on. A context variable, so tests can run several at once.
 ACTIVE: ContextVar[Backlog] = ContextVar("backlog")
 
+#: The server identity that clients show beside the server name.
+ICONS = (Icons.INBOX,)
+WEBSITE = "https://github.com/mosquito/backlog-mcp"
+
 # Return the whole catalogue for clients that do not follow nextCursor.
-registry = Registry("backlog", VERSION, instructions=INSTRUCTIONS)
+registry = Registry("backlog", VERSION, instructions=INSTRUCTIONS, icons=ICONS, website_url=WEBSITE)
 
 
 async def active(ex: Exchange) -> Backlog:
@@ -170,6 +183,8 @@ def persistent_registry(
         session_store=ProtocolSessions(storage),
         auth=policies or None,
         page_size=registry.page_size,
+        icons=ICONS,
+        website_url=WEBSITE,
     )
     configured.tools = registry.tools
     configured.resources_fixed = registry.resources_fixed
@@ -178,7 +193,6 @@ def persistent_registry(
     configured.completer = registry.completer
     configured.providers = registry.providers
     configured.extensions = registry.extensions
-    configured.resource_aliases = registry.resource_aliases
     return configured, storage
 
 
@@ -564,7 +578,7 @@ class Members(Actor):
         return [{**item, "principal": principal_label(item["principal"])} for item in values]
 
 
-@registry.tool()
+@registry.tool(icons=[Icons.USERS])
 async def project_members(
     args: ProjectRef, backlog: Backlog, connection: aiosqlite.Connection
 ) -> Members:
@@ -588,7 +602,7 @@ async def member_details(
     )
 
 
-@registry.tool()
+@registry.tool(icons=[Icons.USERS])
 async def project_share(
     args: ShareProject, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> Members:
@@ -934,7 +948,9 @@ class StatsOf(BaseModel):
     all_computers: bool = Field(default=False, description="Every project of every computer.")
 
 
-@registry.tool(title="Current identity", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="Current identity", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.USER]
+)
 async def whoami(args: Nothing, backlog: Backlog, connection: aiosqlite.Connection) -> Identity:
     """Report principal as user@computer, authentication type and owner handle without selecting a
     project.
@@ -959,7 +975,9 @@ class ReadBoard(BaseModel):
     )
 
 
-@registry.tool(title="Project board", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="Project board", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.CHART_LINE]
+)
 async def project_board(
     args: ReadBoard, backlog: Backlog, connection: aiosqlite.Connection
 ) -> ProjectBoard:
@@ -987,7 +1005,9 @@ async def project_board(
     )
 
 
-@registry.tool(title="List projects", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="List projects", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.FOLDER]
+)
 async def project_list(
     args: ListProjects, backlog: Backlog, connection: aiosqlite.Connection
 ) -> Projects:
@@ -1012,7 +1032,9 @@ async def project_list(
     )
 
 
-@registry.tool(title="Register or update a project", annotations=Hint.IDEMPOTENT)
+@registry.tool(
+    title="Register or update a project", annotations=Hint.IDEMPOTENT, icons=[Icons.FLOPPY_DISK]
+)
 async def project_save(
     args: SaveProject, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> ProjectOut:
@@ -1039,7 +1061,11 @@ async def project_save(
     return project_out(project, computer=backlog.computer, principal=backlog.principal)
 
 
-@registry.tool(title="Delete a project", annotations=Hint.DESTRUCTIVE | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="Delete a project",
+    annotations=Hint.DESTRUCTIVE | ~Hint.OPEN_WORLD,
+    icons=[Icons.TRASH_CAN],
+)
 async def project_delete(
     args: DeleteProject,
     ex: Exchange,
@@ -1108,7 +1134,7 @@ async def project_delete(
     return found
 
 
-@registry.tool(title="Add a task")
+@registry.tool(title="Add a task", icons=[Icons.PLUS])
 async def task_add(
     args: AddTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> TaskOut:
@@ -1131,7 +1157,9 @@ async def task_add(
     return task_out(task)
 
 
-@registry.tool(title="List tasks", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="List tasks", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.LAYER_GROUP]
+)
 async def task_list(
     args: ListTasks, backlog: Backlog, connection: aiosqlite.Connection
 ) -> Tasks | FullTasks:
@@ -1181,7 +1209,9 @@ async def task_list(
     )
 
 
-@registry.tool(title="Read a task", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="Read a task", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.FILE_LINES]
+)
 async def task_get(args: TaskId, backlog: Backlog, connection: aiosqlite.Connection) -> TaskDetails:
     """Read a task with its direct links, comments and history.
 
@@ -1195,7 +1225,9 @@ async def task_get(args: TaskId, backlog: Backlog, connection: aiosqlite.Connect
     return await task_details(task, backlog)
 
 
-@registry.tool(title="List assigned tasks", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="List assigned tasks", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.INBOX]
+)
 async def task_assigned(
     args: AssignedTasks, backlog: Backlog, connection: aiosqlite.Connection
 ) -> Tasks:
@@ -1220,7 +1252,7 @@ async def task_assigned(
     )
 
 
-@registry.tool(title="Claim a task")
+@registry.tool(title="Claim a task", icons=[Icons.LOCK])
 async def task_claim(
     args: ClaimTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> TaskOut:
@@ -1260,7 +1292,7 @@ async def task_claim(
     return task_out(task)
 
 
-@registry.tool(title="Link tasks", annotations=Hint.IDEMPOTENT)
+@registry.tool(title="Link tasks", annotations=Hint.IDEMPOTENT, icons=[Icons.LINK])
 async def task_link(
     args: LinkTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> LinkChange:
@@ -1282,7 +1314,7 @@ async def task_link(
     return LinkChange(task=args.task, relation=args.relation, target=args.target, changed=updated)
 
 
-@registry.tool(title="Unlink tasks", annotations=Hint.IDEMPOTENT)
+@registry.tool(title="Unlink tasks", annotations=Hint.IDEMPOTENT, icons=[Icons.XMARK])
 async def task_unlink(
     args: UnlinkTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> LinkChange:
@@ -1303,7 +1335,7 @@ async def task_unlink(
     return LinkChange(task=args.task, relation=args.relation, target=args.target, changed=updated)
 
 
-@registry.tool(title="Add a task comment", annotations=Hint.OPEN_WORLD)
+@registry.tool(title="Add a task comment", annotations=Hint.OPEN_WORLD, icons=[Icons.COMMENTS])
 async def task_comment_add(
     args: AddComment, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> CommentOut:
@@ -1324,7 +1356,11 @@ async def task_comment_add(
     return comment_out(comment)
 
 
-@registry.tool(title="List task comments", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="List task comments",
+    annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD,
+    icons=[Icons.COMMENTS],
+)
 async def task_comment_list(
     args: ListComments, backlog: Backlog, connection: aiosqlite.Connection
 ) -> Comments:
@@ -1343,7 +1379,7 @@ async def task_comment_list(
     )
 
 
-@registry.tool(title="Update a task", annotations=Hint.IDEMPOTENT)
+@registry.tool(title="Update a task", annotations=Hint.IDEMPOTENT, icons=[Icons.PEN])
 async def task_update(
     args: UpdateTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> TaskOut:
@@ -1399,7 +1435,7 @@ async def task_update(
     return task_out(task)
 
 
-@registry.tool(title="Move a task", annotations=Hint.IDEMPOTENT)
+@registry.tool(title="Move a task", annotations=Hint.IDEMPOTENT, icons=[Icons.ARROWS_ROTATE])
 async def task_move(
     args: MoveTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> TaskOut:
@@ -1466,7 +1502,7 @@ async def confirm_cross_project_delete(
     )
 
 
-@registry.tool(title="Delete a task", annotations=Hint.IDEMPOTENT)
+@registry.tool(title="Delete a task", annotations=Hint.IDEMPOTENT, icons=[Icons.TRASH_CAN])
 async def task_delete(
     args: TaskId, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> Deleted:
@@ -1496,7 +1532,7 @@ async def task_delete(
     )
 
 
-@registry.tool(title="Save a memory entry", annotations=Hint.IDEMPOTENT)
+@registry.tool(title="Save a memory entry", annotations=Hint.IDEMPOTENT, icons=[Icons.FLOPPY_DISK])
 async def memory_save(
     args: SaveNote, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> NoteOut:
@@ -1566,7 +1602,7 @@ async def memory_save(
     return note_out(updated)
 
 
-@registry.tool(title="Append to a memory entry")
+@registry.tool(title="Append to a memory entry", icons=[Icons.PLUS])
 async def memory_append(
     args: AppendNote, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
 ) -> NoteOut:
@@ -1593,7 +1629,7 @@ class MemorySharing(BaseModel):
     global_scope: bool = Field(description="Use in all projects without changing who can read it.")
 
 
-@registry.tool(title="Set memory sharing", annotations=Hint.IDEMPOTENT)
+@registry.tool(title="Set memory sharing", annotations=Hint.IDEMPOTENT, icons=[Icons.USERS])
 async def memory_sharing(
     args: MemorySharing,
     backlog: Backlog,
@@ -1616,7 +1652,11 @@ async def memory_sharing(
     return saved
 
 
-@registry.tool(title="Read a memory entry", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="Read a memory entry",
+    annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD,
+    icons=[Icons.FILE_LINES],
+)
 async def memory_get(args: ReadNote, backlog: Backlog) -> NoteOut:
     """Read one memory entry by id or title. IDs work across accessible projects; titles resolve
     within the selected project first, then visible global entries. Personal entries take
@@ -1625,7 +1665,11 @@ async def memory_get(args: ReadNote, backlog: Backlog) -> NoteOut:
     return note_out(await note_of(backlog, args.id, args.title, args.project))
 
 
-@registry.tool(title="List memory entries", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="List memory entries",
+    annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD,
+    icons=[Icons.LAYER_GROUP],
+)
 async def memory_list(
     args: ListNotes, backlog: Backlog, connection: aiosqlite.Connection
 ) -> Notes | FullNotes:
@@ -1676,7 +1720,11 @@ async def memory_list(
     )
 
 
-@registry.tool(title="Delete a memory entry", annotations=Hint.DESTRUCTIVE | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="Delete a memory entry",
+    annotations=Hint.DESTRUCTIVE | ~Hint.OPEN_WORLD,
+    icons=[Icons.TRASH_CAN],
+)
 async def memory_delete(
     args: NoteId,
     ex: Exchange,
@@ -1709,7 +1757,11 @@ async def memory_delete(
     )
 
 
-@registry.tool(title="Search the backlog", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="Search the backlog",
+    annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD,
+    icons=[Icons.MAGNIFYING_GLASS],
+)
 async def search(
     args: embeddings.Search,
     backlog: Backlog,
@@ -1726,7 +1778,11 @@ async def search(
     return await embeddings.search(args, backlog, connection, transaction)
 
 
-@registry.tool(title="Backlog statistics", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD)
+@registry.tool(
+    title="Backlog statistics",
+    annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD,
+    icons=[Icons.CHART_LINE],
+)
 async def stats(args: StatsOf, backlog: Backlog) -> Stats:
     """Aggregate counts across projects or computers. For one project, use project_board.
     Read backlog://guide/workflow for rules."""
@@ -1742,7 +1798,9 @@ async def stats(args: StatsOf, backlog: Backlog) -> Stats:
 def register_guide(topic: str | None) -> None:
     uri = "backlog://guide" + (f"/{topic}" if topic else "")
 
-    @registry.resource(uri, name=f"guide_{topic or 'index'}", mime_type="text/markdown")
+    @registry.resource(
+        uri, name=f"guide_{topic or 'index'}", mime_type="text/markdown", icons=[Icons.CIRCLE_INFO]
+    )
     async def content(args: Nothing) -> TextResourceContents:
         return TextResourceContents(uri=uri, mime_type="text/markdown", text=guidance.read(topic))
 
@@ -1751,7 +1809,7 @@ for guide_topic in (None, *guidance.TOPICS):
     register_guide(guide_topic)
 
 
-@registry.resource("backlog://project", mime_type="application/json")
+@registry.resource("backlog://project", mime_type="application/json", icons=[Icons.FOLDER])
 async def current_project(args: Nothing, backlog: Backlog) -> dict[str, Any]:
     """The project the tools work on, or `null` with origin `none` when there is none."""
     project, origin = await backlog.scope()
@@ -1765,7 +1823,7 @@ async def current_project(args: Nothing, backlog: Backlog) -> dict[str, Any]:
     return {"project": shown, "origin": origin.value, "computer": backlog.computer}
 
 
-@registry.resource("backlog://projects", mime_type="application/json")
+@registry.resource("backlog://projects", mime_type="application/json", icons=[Icons.FOLDER])
 async def all_projects(
     args: Nothing, backlog: Backlog, connection: aiosqlite.Connection
 ) -> list[dict[str, Any]]:
@@ -1779,7 +1837,7 @@ async def all_projects(
     ]
 
 
-@registry.resource("backlog://tasks", mime_type="application/json")
+@registry.resource("backlog://tasks", mime_type="application/json", icons=[Icons.LAYER_GROUP])
 async def open_tasks(
     args: Nothing, backlog: Backlog, connection: aiosqlite.Connection
 ) -> list[dict[str, Any]]:
@@ -1795,7 +1853,9 @@ class TaskUri(BaseModel):
     id: str
 
 
-@registry.resource("backlog://tasks/{id}", name="task", mime_type="application/json")
+@registry.resource(
+    "backlog://tasks/{id}", name="task", mime_type="application/json", icons=[Icons.FILE_LINES]
+)
 async def one_task(
     args: TaskUri, backlog: Backlog, connection: aiosqlite.Connection
 ) -> dict[str, Any]:
@@ -1808,7 +1868,7 @@ async def one_task(
     return (await task_details(task, backlog)).model_dump(mode="json")
 
 
-@registry.resource("backlog://memory", mime_type="application/json")
+@registry.resource("backlog://memory", mime_type="application/json", icons=[Icons.DATABASE])
 async def known_notes(
     args: Nothing, backlog: Backlog, connection: aiosqlite.Connection
 ) -> list[dict[str, Any]]:
@@ -1820,7 +1880,9 @@ async def known_notes(
     return [note_out(item).model_dump(mode="json") for item in found]
 
 
-@registry.resource("backlog://memory/{id}", name="note", mime_type="application/json")
+@registry.resource(
+    "backlog://memory/{id}", name="note", mime_type="application/json", icons=[Icons.FILE_LINES]
+)
 async def one_note(
     args: TaskUri, backlog: Backlog, connection: aiosqlite.Connection
 ) -> dict[str, Any]:
@@ -1833,54 +1895,10 @@ async def one_note(
     return note_out(found).model_dump(mode="json")
 
 
-class SkillName(BaseModel):
-    name: str
-
-
-class SkillFile(BaseModel):
-    name: str
-    file: str
-
-
-@skills.extension.resource(skills.LIST_URI, name="skills", mime_type="application/json")
-async def skill_list(args: Nothing) -> list[dict[str, Any]]:
-    """Every skill on offer: the URI of its instructions, its frontmatter and its files."""
-    return [item.entry() for item in skills.library.skills()]
-
-
-@skills.extension.resource(skills.ENTRY_TEMPLATE, name="skill_entry", mime_type="application/json")
-async def skill_entry(args: SkillName) -> dict[str, Any]:
-    """One skill by name, described the same way."""
-    found = skills.library.skill(args.name)
-    if found is None:
-        return {"error": f"no skill {args.name!r}"}
-    return found.entry()
-
-
-@skills.extension.resource(f"{skills.SCHEME}{{name}}/{skills.MANIFEST}", name="skill")
-async def skill_manifest(args: SkillName) -> TextResourceContents | dict[str, Any]:
-    """The instructions of one skill, as they stand on disk."""
-    found = skills.library.file(args.name, skills.MANIFEST)
-    if found is None:
-        return {"error": f"no skill {args.name!r}"}
-    return found.contents()
-
-
-@skills.extension.resource(
-    f"{skills.SCHEME}{{name}}/{skills.REFERENCES}/{{file}}", name="skill_reference"
-)
-async def skill_reference(args: SkillFile) -> TextResourceContents | dict[str, Any]:
-    """One text file the instructions of a skill cite."""
-    found = skills.library.file(args.name, f"{skills.REFERENCES}/{args.file}")
-    if found is None:
-        return {"error": f"no file {args.file!r} in skill {args.name!r}"}
-    return found.contents()
-
-
 registry.extension(skills.extension)
 
 
-@registry.prompt(title="Install Backlog rules into the global Agents config")
+@registry.prompt(title="Install Backlog rules into the global Agents config", icons=[Icons.GEAR])
 async def install_backlog_rules(args: Nothing) -> str:
     """Install the Backlog workflow in global AGENTS.md and CLAUDE.md files."""
     rules = files("backlog_mcp").joinpath("global_rules.md").read_text(encoding="utf-8")
@@ -1912,7 +1930,7 @@ class Standup(BaseModel):
     all_computers: bool = False
 
 
-@registry.prompt
+@registry.prompt(icons=[Icons.CLOCK_ROTATE_LEFT])
 async def standup(args: Standup, backlog: Backlog, connection: aiosqlite.Connection) -> str:
     """Draft a standup update from what closed recently and what is still open."""
     reach = await backlog.reach(
@@ -1952,7 +1970,7 @@ class Groom(BaseModel):
     limit: int = Field(default=30, ge=1, le=200)
 
 
-@registry.prompt
+@registry.prompt(icons=[Icons.BROOM])
 async def groom(args: Groom, backlog: Backlog, connection: aiosqlite.Connection) -> str:
     """Ask for a review of the open backlog: order, duplicates and missing detail."""
     project = await backlog.resolve(args.project)

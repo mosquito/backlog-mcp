@@ -30,7 +30,6 @@ from .models import (
     TaskOut,
 )
 from .names import principal_label
-from .skills import Skill
 
 STATUS_STYLE = {
     Status.TODO: "white",
@@ -204,7 +203,7 @@ def projects_table(items: Sequence[ProjectOut], *, computer: str | None = None) 
     return table
 
 
-def skills_table(items: Sequence[Skill | RemoteSkill]) -> Table:
+def skills_table(items: Sequence[RemoteSkill]) -> Table:
     """One row per skill: what it is called, what it is for, how many files it carries."""
     table = titled("skills")
     table.add_column("name", style="bold magenta")
@@ -333,7 +332,7 @@ def note_panel(item: NoteOut, *, computer: str | None = None) -> Panel:
     )
 
 
-def skill_panel(skill: Skill | RemoteSkill) -> Panel:
+def skill_panel(skill: RemoteSkill) -> Panel:
     """One skill in full: what it is for, what it is made of, then the instructions."""
     rows: list[tuple[str, RenderableType]] = [
         ("description", Text(skill.description)),

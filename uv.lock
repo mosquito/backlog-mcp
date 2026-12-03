@@ -75,20 +75,23 @@ wheels = [
 
 [[package]]
 name = "aiohttp-tiny-mcp"
-version = "0.8.2"
+version = "0.10.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/03/50/af19bf357902833ac214770725d9dad9635c16f69d35aed3bf747409be5b/aiohttp_tiny_mcp-0.8.2.tar.gz", hash = "sha256:2619fe392f1078650e34bac75267be5fadd6d4dccae272bafcaaae7d7f85aaa0", size = 158842, upload-time = "2026-11-21T00:32:30.018Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/7c/5c/55db639599b850c0d40e46b2bea2c02151329c14f8e7c5f28b2f842d2317/aiohttp_tiny_mcp-0.10.1.tar.gz", hash = "sha256:00c56464c62ed3709efac03da5cb082395825df36f182bdecb2252b964c9081b", size = 233663, upload-time = "2026-11-30T09:45:58.253Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/d8/bf/f85aa4da86b722e24ffb017c66d46f5d89f7fc92517adb3abd922a0cd08b/aiohttp_tiny_mcp-0.8.2-py3-none-any.whl", hash = "sha256:42c916d2843a703df9d4a91221de26ebaec7b0f1db534ea926f8314f509d6211", size = 185649, upload-time = "2026-11-21T00:32:28.641Z" },
+    { url = "https://files.pythonhosted.org/packages/1a/17/caaa7fd22548f49da589d091c96db27d798af6e48d6a6d74c168a893fd0b/aiohttp_tiny_mcp-0.10.1-py3-none-any.whl", hash = "sha256:d067e3134c23201866b1a8c9119e5b9b6a6cfd74107d7ad96baeedbc2d38f9b5", size = 298901, upload-time = "2026-11-30T09:45:56.909Z" },
 ]
 
 [package.optional-dependencies]
 jwt = [
     { name = "pyjwt", extra = ["crypto"] },
+]
+skills = [
+    { name = "pyyaml" },
 ]
 
 [[package]]
@@ -227,10 +230,10 @@ wheels = [
 
 [[package]]
 name = "backlog-mcp"
-version = "0.34.1"
+version = "0.35.0"
 source = { editable = "." }
 dependencies = [
-    { name = "aiohttp-tiny-mcp", extra = ["jwt"] },
+    { name = "aiohttp-tiny-mcp", extra = ["jwt", "skills"] },
     { name = "aiosql" },
     { name = "aiosqlite" },
     { name = "argclass" },
@@ -253,7 +256,7 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiohttp-tiny-mcp", extras = ["jwt"], specifier = "~=0.8.2" },
+    { name = "aiohttp-tiny-mcp", extras = ["jwt", "skills"], specifier = "~=0.10.1" },
     { name = "aiosql", specifier = ">=15.0" },
     { name = "aiosqlite", specifier = ">=0.21.0" },
     { name = "argclass", specifier = ">=1.11.0" },

@@ -1,6 +1,6 @@
 ---
 name: triage
-description: Triage a backlog: search first for relevant notes and tasks, always consult notes when uncertain what to do, always work through tasks, keep status and priority true, close what is done, and retain user-provided knowledge unavailable elsewhere.
+description: "Triage a backlog: search first for relevant notes and tasks, always consult notes when uncertain what to do, always work through tasks, keep status and priority true, close what is done, and retain user-provided knowledge unavailable elsewhere."
 ---
 
 # Triage a backlog
