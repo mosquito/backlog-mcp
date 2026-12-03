@@ -33,3 +33,44 @@ jobs:
       - run: uv run ruff check src tests
       - run: uv run mypy src
       - run: uv run pytest -v --cov=backlog_mcp --cov-report=term-missing
+
+  docs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          lfs: true
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.14"
+          enable-cache: true
+
+      - run: uv sync --all-groups
+
+      # `-W`: a warning is a page that renders wrong or a link that points nowhere.
+      - run: uv run sphinx-build -W --keep-going -b html docs docs/_build
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: docs/_build
+
+  publish:
+    # Publish only the default branch, and only when the tests and the docs build pass.
+    needs: [test, docs]
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    # Keep the group on this job. A workflow-level group cancels a pending run of the
+    # whole workflow.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
