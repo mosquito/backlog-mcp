@@ -1,0 +1,8 @@
+favicon.svg embeds artwork from Google Material Symbols, Rounded Fill, icon "inbox".
+Upstream: https://github.com/google/material-design-icons
+Revision: 10ecc14790612ca8fd164e3f4ffe9c16fc50d5b7
+License: Apache License, Version 2.0, https://www.apache.org/licenses/LICENSE-2.0
+
+The PNG renderings come from aiohttp-tiny-mcp (preset Icons.INBOX). It rasterized, resized and
+quantized the artwork for light and dark themes. favicon.svg holds both renderings and selects
+one with the prefers-color-scheme media query.

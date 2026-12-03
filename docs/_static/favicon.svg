@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <!-- Material Symbols Rounded Fill "inbox", Apache-2.0, see favicon-LICENSE.txt.
+       PNG renderings from aiohttp-tiny-mcp, preset Icons.INBOX. -->
+  <style>
+    .dark { display: none; }
+    @media (prefers-color-scheme: dark) {
+      .light { display: none; }
+      .dark { display: inline; }
+    }
+  </style>
+  <image class="light" width="128" height="128" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACABAMAAAAxEHz4AAAAcXpUWHRDb21tZW50AAB4nB2KsQ6DMAwFd77ijSBBVDF268TE1C9wa0MiAqZOGODrK7LdnW5QnaNgpCwWKOJ9rh+NCfVrp6+XrnePxlWjcpiC8BNG6T4v4RYm6QbQxvgdtOVikxpimH0unckWZC+rJPcHBwgmKLZqFoAAAAAYUExURQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAFY3HCoAAAAHdFJOUwADElGGq+3MkagGAAABSElEQVR42u3ZsU/CQBTH8d8Du78zYUcNuhIVXU0cWCmksGuwu0rfv+/QUOWlKXd9C4b3Wa/9pkmXu3dwzp2gYHyQQNdRGNz+/uP6I8r2tbXAE4m2JECjYSnRqilD42dJ8EVQaFBKgmrMOpBJkoUO8J0k+SQdmEuSb4KykSQ7KFRKkopxqP4J2yLCuv4NrYEFImQdgTxEGHV9AeMoyjzgAQ94wAMe8IAHPOCBfxfIwx5Dobi9MhqqQHG79dXD3j3hAN80S7OOwK/qhfEHXaj1YwF9quK5pAZkymjQUNIDb4QG36YF9OmW1GpcQHICajySPoHdONRrYbDpFZB3BAYo4En6BWQJhABMpG9AVlfA5Uz6B6QqilJSA5oHPOCBMwnYh3H2caB9IGkfidqHsvaxsH0wbR+N24fz9usBhPgLimC9IvHrJOdO0A8seOfquchLiAAAAABJRU5ErkJggg=="/>
+  <image class="dark" width="128" height="128" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACABAMAAAAxEHz4AAAAcXpUWHRDb21tZW50AAB4nB2KsQ6DMAwFd77ijSBBVDF268TE1C9wa0MiAqZOGODrK7LdnW5QnaNgpCwWKOJ9rh+NCfVrp6+XrnePxlWjcpiC8BNG6T4v4RYm6QbQxvgdtOVikxpimH0unckWZC+rJPcHBwgmKLZqFoAAAAAYUExURf///////////////////////////////ykrwMgAAAAHdFJOUwABAxJTqe3sDNW1AAABXElEQVR42u3ZTU7DQAyG4S8u3YdyAXdQ9+WnsK0EhW3V3wNAyQGg8fWRIjUi06R4ZtQFws820isvMzaMMWeQXark6OByqGQOrQagOxXGEC0Ik82Hym4JxjGeiNqScIQuClErpwwfv0qAL4KHrgoJUN6wH+hLkLkf4EcJ8kl+YCtB9n4gDw1kaMiokCAl581Arwrs1gqbKjBuDcyh0D8RWDiF0akJGL+ivgUsYAELWMACFrCABSzw5wILdzCEZ6D7V0aN0UC6v/XV88EToYHv60+zjkD309J/lmoC/quKtxIakCn/HEDCA2+EGj9EBMox1wP0ioiALKgeYCQxgf3YoeJ626iAvMMNgYHDi8QFZAk4B0wkNiCrW+B6JvEBKdfrQkIDPgtYwAL/JJC+jEtfB6YvJNNXoulL2fS1cPpiOn01nr6cB2GmPQ+swGjh9AcKl3oiST3S2DnLmDP4BpUmCZPOnAGIAAAAAElFTkSuQmCC"/>
+</svg>
