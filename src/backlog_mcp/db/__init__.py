@@ -129,6 +129,34 @@ class Database(ABC):
     def translate(error: Exception) -> Exception | None:
         """Return the interface error for an engine error, or None to keep it."""
 
+    # Backup statements are an inline SQL exception, like the migrator: they work on every
+    # application table, and `backup.TABLES` gives the only table names they accept.
+    @abstractmethod
+    def table_rows(self, connection: Any, table: str) -> AsyncIterator[dict[str, Any]]:
+        """Every row of an application table, as column names and values."""
+
+    @abstractmethod
+    async def find_row(
+        self, connection: Any, table: str, key: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        """The row of an application table with these key values, or None."""
+
+    @abstractmethod
+    async def table_columns(self, connection: Any, table: str) -> list[str]:
+        """The column names of an application table."""
+
+    @abstractmethod
+    async def insert_row(self, connection: Any, table: str, row: dict[str, Any]) -> None:
+        """Insert one row with its given values, the id included."""
+
+    @abstractmethod
+    async def update_row(self, connection: Any, table: str, row: dict[str, Any]) -> None:
+        """Set the given columns of the row with the given `id`."""
+
+    async def restored(self, connection: Any) -> None:
+        """Make the database ready after a restore inside the same transaction."""
+        return
+
     @abstractmethod
     def protocol(
         self, open: Callable[[], Awaitable[Connection]]

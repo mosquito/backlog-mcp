@@ -4,6 +4,7 @@ import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -121,14 +122,11 @@ def postgres_dropper() -> Iterator[ThreadPoolExecutor]:
         yield dropper
 
 
-@pytest.fixture
-def db_setting(engine: str, tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[str]:
-    """The database setting of a database that belongs to this test only.
-
-    On PostgreSQL, each test gets a new database on the session server.
-    """
+@contextmanager
+def new_database(engine: str, tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[str]:
+    """The setting of a new database of an engine. On PostgreSQL, a copy of the template."""
     if engine == "sqlite":
-        yield str(tmp_path / "backlog.sqlite3")
+        yield str(tmp_path / f"backlog-{uuid.uuid4().hex[:8]}.sqlite3")
         return
     import psycopg
     from psycopg import sql
@@ -149,6 +147,16 @@ def db_setting(engine: str, tmp_path: Path, request: pytest.FixtureRequest) -> I
         yield database_url(os.environ.get("POSTGRES_POOLER_URL") or server, name)
     finally:
         dropper.submit(drop_database, server, name)
+
+
+@pytest.fixture
+def db_setting(engine: str, tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[str]:
+    """The database setting of a database that belongs to this test only.
+
+    On PostgreSQL, each test gets a new database on the session server.
+    """
+    with new_database(engine, tmp_path, request) as setting:
+        yield setting
 
 
 @pytest.fixture

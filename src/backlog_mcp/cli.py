@@ -6,6 +6,7 @@ import argparse
 import asyncio
 import contextlib
 import dataclasses
+import gzip
 import json
 import logging
 import os
@@ -14,9 +15,9 @@ import shlex
 import subprocess
 import sys
 import tempfile
-from collections.abc import AsyncGenerator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Iterator, Mapping, Sequence
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, TextIO, cast
 
 import argclass
 import rtoml
@@ -36,6 +37,8 @@ from .auth import (
 )
 from .backlog import Backlog, UnknownProject, slugify
 from .client import Connection, Registration, ToolError, bind_directory, connect, directory_project
+from .db import backup
+from .db import connect as connect_database
 from .models import (
     OPEN_STATUSES,
     CommentOut,
@@ -319,6 +322,8 @@ class ConfigTemplate(argclass.TOMLConfigGenerator):
 
     #: The subcommands whose options a config file may set.
     TABLES = frozenset({"mcp"})
+    #: Commands under those subcommands that take their options on the command line only.
+    COMMAND_LINE = frozenset({("mcp", "db")})
 
     def render(self, fields: Sequence[argclass.ConfigField]) -> str:
         cost = validate_bcrypt_cost(
@@ -334,7 +339,8 @@ class ConfigTemplate(argclass.TOMLConfigGenerator):
         kept = [
             self.named(field, cost)
             for field in fields
-            if not field.attr_path[:-1] or field.attr_path[0] in self.TABLES
+            if (not field.attr_path[:-1] or field.attr_path[0] in self.TABLES)
+            and field.attr_path[:2] not in self.COMMAND_LINE
         ]
         return super().render(kept)
 
@@ -512,6 +518,88 @@ class HashPassword(Command):
         return 0
 
 
+class DbDump(Command):
+    """Write every project, task, comment and note of the database as JSON Lines."""
+
+    output: str = argclass.Argument(
+        "-o",
+        "--output",
+        default="-",
+        help="File to write; a name that ends with .gz is compressed; '-' is stdout",
+    )
+
+    async def __call__(self) -> int:
+        database = connect_database(self.options().database or paths.database_path())
+        with open_text(self.output, "w") as stream:
+            count = await backup.dump(database, stream.write)
+        errors.print(f"dumped {count} rows from {database.location}")
+        return 0
+
+
+class DbRestore(Command):
+    """Load a dump with the same ids. Rows that are already there are skipped."""
+
+    source: str = argclass.Argument(
+        "-i",
+        "--input",
+        default="-",
+        help="File to read; a name that ends with .gz is compressed; '-' is stdin",
+    )
+
+    async def __call__(self) -> int:
+        database = connect_database(self.options().database or paths.database_path())
+        try:
+            with open_text(self.source, "r") as stream:
+                inserted, skipped = await backup.restore(database, stream)
+        except backup.BackupError as error:
+            fail(str(error))
+            return 1
+        errors.print(
+            f"restored {inserted} rows into {database.location}, "
+            f"skipped {skipped} rows that were already there"
+        )
+        return 0
+
+
+class DbCommands(Command):
+    """Dump the database to a file, or restore a dump."""
+
+    dump = DbDump(
+        aliases=["du"],
+        help="Dump the database as JSON Lines",
+        description=(
+            "Write every project, task, comment and note as JSON Lines, ids included. MCP "
+            "sessions and the search index are not part of the dump."
+        ),
+    )
+    restore = DbRestore(
+        aliases=["rs"],
+        help="Restore a dump; rows that are already there are skipped",
+        description=(
+            "Load a dump into a database of either engine, in one transaction, with the same "
+            "ids. A row that is already there with the same values is skipped, so a restore "
+            "can run again. A row with the same key and other values stops the restore and "
+            "leaves the database unchanged."
+        ),
+    )
+
+    async def __call__(self) -> int:
+        return self.show_help()
+
+
+@contextlib.contextmanager
+def open_text(path: str, mode: Literal["r", "w"]) -> Iterator[TextIO]:
+    """A text stream for a path; '-' is stdin or stdout, and .gz is gzip."""
+    if path == "-":
+        yield sys.stdin if mode == "r" else sys.stdout
+    elif path.endswith(".gz"):
+        with gzip.open(path, mode + "t", encoding="utf-8") as stream:
+            yield cast(TextIO, stream)
+    else:
+        with open(path, mode, encoding="utf-8") as stream:
+            yield cast(TextIO, stream)
+
+
 class Serve(Command):
     """Run the MCP server: on stdio by default, or over HTTP with `--protocol=http`.
 
@@ -536,6 +624,14 @@ class Serve(Command):
     )
     http = HTTPOptions(title="HTTP transport")
     auth = AuthOptions(title="HTTP authentication")
+    db = DbCommands(
+        aliases=["da"],
+        help="Dump or restore the database",
+        description=(
+            "Open the database of --database directly, without a server, and dump it to "
+            "JSON Lines or restore a dump. The file may be gzip."
+        ),
+    )
     generate_config: str = argclass.Argument(
         action=argclass.GenerateConfigAction,
         generator=ConfigTemplate,
@@ -1966,6 +2062,9 @@ class CLI(argclass.Parser):
             self.print_help()
             return 0
         try:
+            if isinstance(command, DbCommands | DbDump | DbRestore):
+                # They open the database themselves and register nobody in it.
+                return await command()
             if isinstance(command, Serve):
                 backlog = build(self)
                 use(backlog)

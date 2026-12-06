@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import re
 import sqlite3
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -115,6 +115,38 @@ class SqliteDatabase(Database):
         ):
             return SearchSyntaxError(str(error))
         return None
+
+    async def table_rows(self, connection: Any, table: str) -> AsyncIterator[dict[str, Any]]:
+        async with connection.execute(f"SELECT * FROM {table} ORDER BY rowid") as cursor:
+            async for row in cursor:
+                yield dict(row)
+
+    async def find_row(
+        self, connection: Any, table: str, key: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        condition = " AND ".join(f"{name} = ?" for name in key)
+        sql = f"SELECT * FROM {table} WHERE {condition}"
+        async with connection.execute(sql, tuple(key.values())) as cursor:
+            row = await cursor.fetchone()
+        return None if row is None else dict(row)
+
+    async def table_columns(self, connection: Any, table: str) -> list[str]:
+        async with connection.execute(f"SELECT name FROM pragma_table_info('{table}')") as cursor:
+            return [row[0] async for row in cursor]
+
+    async def insert_row(self, connection: Any, table: str, row: dict[str, Any]) -> None:
+        names = ", ".join(row)
+        marks = ", ".join("?" for _ in row)
+        sql = f"INSERT INTO {table} ({names}) VALUES ({marks})"
+        async with connection.execute(sql, tuple(row.values())):
+            pass
+
+    async def update_row(self, connection: Any, table: str, row: dict[str, Any]) -> None:
+        values = {key: value for key, value in row.items() if key != "id"}
+        assignments = ", ".join(f"{key} = ?" for key in values)
+        sql = f"UPDATE {table} SET {assignments} WHERE id = ?"
+        async with connection.execute(sql, (*values.values(), row["id"])):
+            pass
 
     def protocol(self, open: Callable[[], Awaitable[Connection]]) -> tuple[Any, Hub, SessionStore]:
         from .protocol import ProtocolHub, ProtocolSessions, ProtocolStorage
