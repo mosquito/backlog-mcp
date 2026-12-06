@@ -1061,10 +1061,17 @@ function openSearch() {
   query.focus();
   search();
 }
-document.querySelector("#search-open").onclick = openSearch;
+const searchButton = document.querySelector("#search-open");
+const mac = navigator.platform.startsWith("Mac");
+searchButton.querySelector("kbd").textContent = mac ? "⌘ K" : "Ctrl K";
+searchButton.setAttribute("aria-keyshortcuts", mac ? "Meta+K" : "Control+K");
+searchButton.onclick = openSearch;
 document.querySelector("#search-close").onclick = () => dialog.close();
 document.addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+  if (
+    (e.metaKey || e.ctrlKey) &&
+    (e.key.toLowerCase() === "k" || (!e.altKey && !e.shiftKey && e.code === "KeyK"))
+  ) {
     e.preventDefault();
     openSearch();
   }
