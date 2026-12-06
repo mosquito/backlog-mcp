@@ -24,6 +24,7 @@ from yarl import URL
 from . import paths, skills
 from .backlog import checkout_root
 from .computer import check, hostname
+from .db import normalize
 from .models import ProjectBoard, ProjectOut, Projects
 from .names import default_user
 
@@ -172,7 +173,7 @@ def local_command(options: CLI, computer: str) -> list[str]:
     level = "debug" if options.log_level < logging.INFO else "warning"
     command = [sys.executable, "-m", "backlog_mcp", "--log-level", level]
     for flag, value in (
-        ("--database", (options.database or paths.database_path()).expanduser().resolve()),
+        ("--database", normalize(options.database or paths.database_path())),
         ("--root", (options.root or Path.cwd()).expanduser().resolve()),
         ("--computer", computer),
         ("--project", options.project),

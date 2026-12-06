@@ -3,7 +3,6 @@
 import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
-from pathlib import Path
 from typing import Any
 
 import pytest
@@ -233,7 +232,7 @@ async def test_whoami_unauthenticated_http_uses_local_identity(backlog: Backlog)
 
 
 async def test_http_without_authorizers_uses_user_default(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    db_setting: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from backlog_mcp import cli
 
@@ -242,7 +241,7 @@ async def test_http_without_authorizers_uses_user_default(
     parser.parse_args(
         [
             "--database",
-            str(tmp_path / "http.sqlite3"),
+            db_setting,
             "mcp",
             "--protocol",
             "http",

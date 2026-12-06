@@ -1,6 +1,5 @@
 """The SQLite layer: projects, tasks, notes and the full-text index behind them."""
 
-import sqlite3
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -10,20 +9,21 @@ from helpers import mutate
 from backlog_mcp import backlog as scope
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.db import Database, IntegrityError, connect
 from backlog_mcp.models import Priority, Status
 from backlog_mcp.records import (
     NOTE_LIMIT,
     Project,
     ProjectContents,
     clean_tags,
-    match_query,
     split_tags,
 )
+from backlog_mcp.textsearch import And, Term, words
 
 
 @pytest.fixture
-async def store(tmp_path: Path) -> AsyncIterator[Backlog]:
-    instance = Backlog(tmp_path / "backlog.sqlite3")
+async def store(db: Database) -> AsyncIterator[Backlog]:
+    instance = Backlog(db)
     await instance.open()
     try:
         yield instance
@@ -46,13 +46,15 @@ def test_tag_helpers_normalise() -> None:
     assert split_tags("") == []
 
 
-def test_match_query_keeps_operators_out() -> None:
-    assert match_query("auth serv") == '"auth"* "serv"*'
-    assert match_query('" OR *') == '"OR"*'
+def test_plain_words_keep_operators_out() -> None:
+    assert words("auth serv") == And(Term("auth"), Term("serv"))
+    # Operators and quotes in plain words are text; words under 3 characters are dropped.
+    assert words('" OR *') is None
+    assert words("Token OR ab") == Term("token")
 
 
-async def test_reopening_keeps_the_schema_and_the_rows(tmp_path: Path) -> None:
-    store = Backlog(tmp_path / "backlog.sqlite3")
+async def test_reopening_keeps_the_schema_and_the_rows(tmp_path: Path, db_setting: str) -> None:
+    store = Backlog(connect(db_setting))
     project = await register(store, "one", tmp_path / "one")
     await mutate(
         operations.add_task(
@@ -62,18 +64,13 @@ async def test_reopening_keeps_the_schema_and_the_rows(tmp_path: Path) -> None:
     )
     await store.close()
 
-    again = Backlog(tmp_path / "backlog.sqlite3")
-    connection = await again.open()
-    async with connection.execute("PRAGMA application_id") as cursor:
-        row = await cursor.fetchone()
-    assert row is not None and row[0] > 0
+    again = Backlog(connect(db_setting))
     assert (await operations.count_tasks(await again.open(), again.actor)) == 1
     await again.close()
 
 
-async def test_project_language_persists_and_can_be_cleared(tmp_path: Path) -> None:
-    path = tmp_path / "backlog.sqlite3"
-    store = Backlog(path)
+async def test_project_language_persists_and_can_be_cleared(db_setting: str) -> None:
+    store = Backlog(connect(db_setting))
     project = await mutate(
         scope.add_project(
             await store.open(),
@@ -89,7 +86,7 @@ async def test_project_language_persists_and_can_be_cleared(tmp_path: Path) -> N
     assert project.preferred_language == "ru"
     await store.close()
 
-    reopened = Backlog(path)
+    reopened = Backlog(connect(db_setting))
     try:
         project = await scope.read_project(await reopened.open(), reopened.actor, project.id)
         assert project is not None and project.preferred_language == "ru"
@@ -423,7 +420,7 @@ async def test_notes_are_saved_by_title_appended_and_deleted(store: Backlog) -> 
         is None
     )
     #: One note per title per project, so "save" always has one target.
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
         await mutate(
             operations.add_note(
                 await store.open(), store.actor, project_id=project.id, title="dev vm"
@@ -589,9 +586,12 @@ async def test_note_search_follows_scope_and_edits(store: Backlog) -> None:
         store.transaction,
     )
 
-    found = await operations.search_notes(await store.open(), store.actor, "vm", project_id=here.id)
+    #: A quoted text has at least 3 characters, so the space is part of the text.
+    found = await operations.search_notes(
+        await store.open(), store.actor, '" vm"', project_id=here.id, raw=True
+    )
     assert [item.id for item in found] == [vm.id]
-    assert found[0].snippet is not None and "[vm]" in found[0].snippet
+    assert found[0].snippet is not None and "[ vm]" in found[0].snippet
     assert (
         len(
             await operations.search_notes(
@@ -600,10 +600,12 @@ async def test_note_search_follows_scope_and_edits(store: Backlog) -> None:
         )
         == 0
     )
-    assert len(await operations.search_notes(await store.open(), store.actor, "vm")) == 2
+    assert (
+        len(await operations.search_notes(await store.open(), store.actor, '" vm"', raw=True)) == 2
+    )
     assert (
         await operations.search_notes(
-            await store.open(), store.actor, "vm", project_id=here.id, tag="docs"
+            await store.open(), store.actor, '" vm"', project_id=here.id, tag="docs", raw=True
         )
         == []
     )

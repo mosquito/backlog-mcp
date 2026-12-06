@@ -13,7 +13,9 @@ from backlog_mcp import server as operations
 from backlog_mcp.auth import user_identity
 from backlog_mcp.backlog import Backlog
 
-SCRIPT = Path(__file__).parents[1] / "scripts" / "migrate_db_from_0.1.py"
+pytestmark = pytest.mark.engine("sqlite")
+
+SCRIPT = Path(__file__).parents[3] / "scripts" / "migrate_db_from_0.1.py"
 spec = importlib.util.spec_from_file_location("import_01", SCRIPT)
 assert spec and spec.loader
 migration = importlib.util.module_from_spec(spec)

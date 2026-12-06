@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Literal
 
-import aiosqlite
-
+from .db import Row
 from .models import PRIORITIES, Actor, Priority, Status
 from .names import project_name
 
@@ -36,14 +34,6 @@ def check_note(body: str) -> None:
     """Refuse a body longer than `NOTE_LIMIT`, before anything is written."""
     if len(body) > NOTE_LIMIT:
         raise ValueError(f"a note holds at most {NOTE_LIMIT} characters, this one has {len(body)}")
-
-
-def match_query(text: str) -> str:
-    """Turn user text into an FTS5 prefix query where every token must match.
-
-    Quoting each token keeps FTS5 operators out of the query, so no input is a syntax error.
-    """
-    return " ".join(f'"{token}"*' for token in re.findall(r"\w+", text))
 
 
 def assignment_pattern(prefix: str) -> str:
@@ -156,7 +146,7 @@ class Note:
     updated_by: Actor | None = None
 
 
-def to_project(row: aiosqlite.Row) -> Project:
+def to_project(row: Row) -> Project:
     keys = row.keys()
     return Project(
         id=row["id"],
@@ -175,7 +165,7 @@ def to_project(row: aiosqlite.Row) -> Project:
     )
 
 
-def to_task(row: aiosqlite.Row) -> Task:
+def to_task(row: Row) -> Task:
     keys = row.keys()
     return Task(
         id=row["id"],
@@ -196,7 +186,7 @@ def to_task(row: aiosqlite.Row) -> Task:
     )
 
 
-def to_note(row: aiosqlite.Row) -> Note:
+def to_note(row: Row) -> Note:
     keys = row.keys()
     return Note(
         id=row["id"],

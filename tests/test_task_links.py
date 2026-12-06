@@ -1,16 +1,17 @@
 import asyncio
-import sqlite3
 from typing import Any
 
 import pytest
 from aiohttp_tiny_mcp.client.base import BaseClient
-from helpers import mutate, rows
+from helpers import External, mutate
 from test_server import call, resource
 
 from backlog_mcp import backlog as scope
 from backlog_mcp import server
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.db import IntegrityError, connect
+from backlog_mcp.db.sqlite.migrate import MIGRATIONS
 from backlog_mcp.models import RELATIONS, Relation, Status, relation
 
 
@@ -41,7 +42,9 @@ async def tasks(backlog: Backlog, count: int = 3) -> list[int]:
 
 
 @pytest.mark.parametrize("kind", list(Relation))
-async def test_pairs_are_idempotent_from_either_side(backlog: Backlog, kind: Relation) -> None:
+async def test_pairs_are_idempotent_from_either_side(
+    backlog: Backlog, kind: Relation, external: External
+) -> None:
     a, b = await tasks(backlog, 2)
     store = backlog
     inverse = RELATIONS[kind]
@@ -56,7 +59,7 @@ async def test_pairs_are_idempotent_from_either_side(backlog: Backlog, kind: Rel
     assert (
         await operations.read_task(await store.open(), store.actor, a)
     ).updated_at == saved.updated_at
-    assert len(await rows(await store.open(), "SELECT * FROM task_links")) == 2
+    assert len(external.execute("SELECT * FROM task_links")) == 2
     assert [
         (x.task, x.relation, x.reason)
         for x in await operations.task_links(await store.open(), store.actor, a)
@@ -132,29 +135,33 @@ async def test_cycles_and_self_links(backlog: Backlog, kind: Relation) -> None:
     assert (await operations.task_links(await store.open(), store.actor, a))[0].task in (b, c)
 
 
-async def test_failed_second_insert_rolls_back_pair_and_timestamps(backlog: Backlog) -> None:
+@pytest.mark.engine("sqlite")
+async def test_failed_second_insert_rolls_back_pair_and_timestamps(
+    backlog: Backlog, external: External
+) -> None:
     a, b = await tasks(backlog, 2)
     store = backlog
     before = await operations.read_task(await store.open(), store.actor, a)
-    connection = await store.open()
-    await connection.execute(
+    external.execute(
         "CREATE TRIGGER fail_reverse BEFORE INSERT ON task_links "
         "WHEN new.relation = 'blocks' BEGIN SELECT RAISE(ABORT, 'reverse failed'); END"
     )
-    with pytest.raises(sqlite3.IntegrityError, match="reverse failed"):
+    with pytest.raises(IntegrityError, match="reverse failed"):
         await mutate(
             operations.link_task(await store.open(), store.actor, a, Relation.DEPENDS_ON, b),
             store.transaction,
         )
-    assert await rows(await store.open(), "SELECT * FROM task_links") == []
+    assert external.execute("SELECT * FROM task_links") == []
     assert (
         await operations.read_task(await store.open(), store.actor, a)
     ).updated_at == before.updated_at
 
 
-async def test_concurrent_connections_cannot_create_cycle(backlog: Backlog) -> None:
+async def test_concurrent_connections_cannot_create_cycle(
+    backlog: Backlog, db_setting: str, external: External
+) -> None:
     a, b = await tasks(backlog, 2)
-    other = Backlog(backlog.database.path, principal=backlog.principal, computer="second")
+    other = Backlog(connect(db_setting), principal=backlog.principal, computer="second")
     await other.open()
     try:
         results = await asyncio.gather(
@@ -172,7 +179,7 @@ async def test_concurrent_connections_cannot_create_cycle(backlog: Backlog) -> N
         )
         assert results.count(True) == 1
         assert sum(isinstance(result, ValueError) for result in results) == 1
-        assert len(await rows(await backlog.open(), "SELECT * FROM task_links")) == 2
+        assert len(external.execute("SELECT * FROM task_links")) == 2
     finally:
         await other.close()
 
@@ -243,7 +250,9 @@ async def test_access_and_task_lifecycle(backlog: Backlog) -> None:
         )
 
 
-async def test_missing_inverse_and_conflicting_reasons(backlog: Backlog) -> None:
+async def test_missing_inverse_and_conflicting_reasons(
+    backlog: Backlog, external: External
+) -> None:
     a, b = await tasks(backlog, 2)
     store = backlog
     await mutate(
@@ -252,9 +261,7 @@ async def test_missing_inverse_and_conflicting_reasons(backlog: Backlog) -> None
         ),
         store.transaction,
     )
-    connection = await store.open()
-    await connection.execute("DELETE FROM task_links WHERE task_id = ?", (b,))
-    await connection.commit()
+    external.execute("DELETE FROM task_links WHERE task_id = ?", (b,))
     assert await mutate(
         operations.link_task(await store.open(), store.actor, b, Relation.BLOCKS, a),
         store.transaction,
@@ -262,8 +269,7 @@ async def test_missing_inverse_and_conflicting_reasons(backlog: Backlog) -> None
     assert (await operations.task_links(await store.open(), store.actor, b))[
         0
     ].reason == "Keep this"
-    await connection.execute("UPDATE task_links SET reason = 'Conflict' WHERE task_id = ?", (b,))
-    await connection.commit()
+    external.execute("UPDATE task_links SET reason = 'Conflict' WHERE task_id = ?", (b,))
     with pytest.raises(ValueError, match="conflicting"):
         await mutate(
             operations.link_task(await store.open(), store.actor, a, Relation.DEPENDS_ON, b),
@@ -332,7 +338,10 @@ async def test_notifications_and_neighbor_invalidation(
     ).updated_at == before.updated_at
 
 
-async def test_existing_schema_is_registered_without_changing_links(backlog: Backlog) -> None:
+@pytest.mark.engine("sqlite")
+async def test_existing_schema_is_registered_without_changing_links(
+    backlog: Backlog, external: External
+) -> None:
     a, b = await tasks(backlog, 2)
     await mutate(
         operations.link_task(
@@ -340,18 +349,16 @@ async def test_existing_schema_is_registered_without_changing_links(backlog: Bac
         ),
         backlog.transaction,
     )
-    path = backlog.database.path
     await backlog.close()
-    with sqlite3.connect(path) as connection:
-        connection.execute("DROP TABLE migrations")
-        connection.execute("DROP TABLE task_edit_claims")
-        connection.execute("DROP INDEX tasks_by_assigned")
-        connection.execute("ALTER TABLE tasks DROP COLUMN assigned")
+    external.execute("DROP TABLE migrations")
+    external.execute("DROP TABLE task_edit_claims")
+    external.execute("DROP INDEX tasks_by_assigned")
+    external.execute("ALTER TABLE tasks DROP COLUMN assigned")
     assert (await operations.read_task(await backlog.open(), backlog.actor, a)).title == "Task 0"
     assert (await operations.task_links(await backlog.open(), backlog.actor, b))[
         0
     ].reason == "Keep this"
-    assert len(await rows(await backlog.open(), "SELECT * FROM migrations")) == 4
+    assert len(external.execute("SELECT * FROM migrations")) == len(list(MIGRATIONS.glob("*.sql")))
     await backlog.close()
     assert (await operations.task_links(await backlog.open(), backlog.actor, b))[
         0

@@ -1,4 +1,4 @@
-"""A transaction and the lock shared by writers on its connection."""
+"""The SQLite transaction and the lock shared by writers on its connection."""
 
 import asyncio
 from dataclasses import dataclass
@@ -7,9 +7,11 @@ from typing import Self
 
 import aiosqlite
 
+from backlog_mcp.db import Transaction as BaseTransaction
+
 
 @dataclass
-class Transaction:
+class Transaction(BaseTransaction):
     connection: aiosqlite.Connection
     lock: asyncio.Lock
 

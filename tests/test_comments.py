@@ -1,9 +1,8 @@
 import asyncio
-import sqlite3
 
 import pytest
 from aiohttp_tiny_mcp.client.base import BaseClient
-from helpers import mutate
+from helpers import External, mutate
 from test_server import call
 
 from backlog_mcp import backlog as scope
@@ -196,7 +195,9 @@ async def test_concurrent_comments_and_status_keep_description(backlog: Backlog)
     assert await operations.read_comments(await backlog.open(), backlog.actor, query="First") == []
 
 
-async def test_external_comments_invalidate_semantic_cache(backlog: Backlog) -> None:
+async def test_external_comments_invalidate_semantic_cache(
+    backlog: Backlog, external: External
+) -> None:
     project, _ = await backlog.current()
     task = await mutate(
         operations.add_task(
@@ -210,19 +211,11 @@ async def test_external_comments_invalidate_semantic_cache(backlog: Backlog) -> 
             query, backlog, connection=await backlog.open(), transaction=backlog.transaction
         )
     ).comments == []
-    with sqlite3.connect(backlog.database.path) as db:
-        cursor = db.execute(
-            "INSERT INTO task_comments (task_id, body, created_at, principal, computer) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (
-                task.id,
-                "Recover access by resetting your password",
-                1,
-                backlog.principal,
-                "external",
-            ),
-        )
-        comment_id = cursor.lastrowid
+    [(comment_id,)] = external.execute(
+        "INSERT INTO task_comments (task_id, body, created_at, principal, computer) "
+        "VALUES (?, ?, ?, ?, ?) RETURNING id",
+        (task.id, "Recover access by resetting your password", 1, backlog.principal, "external"),
+    )
     await embeddings.indexers[backlog.database].refresh()
     result = await embeddings.search(
         query, backlog, connection=await backlog.open(), transaction=backlog.transaction

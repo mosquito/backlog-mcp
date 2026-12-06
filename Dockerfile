@@ -18,7 +18,7 @@ RUN set -eu; \
     fi
 
 RUN UV_HTTP_TIMEOUT=120 UV_LINK_MODE=copy UV_COMPILE_BYTECODE=1 \
-    uv sync --frozen --no-dev --no-editable
+    uv sync --frozen --no-dev --no-editable --extra postgres
 
 FROM python:3.14.7-alpine3.24@sha256:9e9fde4d32eedce0b661d9ab91e826b62dddf28e928c230ec55f1866cac66b01
 

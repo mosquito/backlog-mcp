@@ -1,7 +1,7 @@
 # Where the data lives
 
-backlog-mcp keeps all data in one SQLite file. It reads its defaults from TOML config files,
-from the environment and from the command line.
+backlog-mcp keeps all data in one SQLite file or in one PostgreSQL database. It reads its
+defaults from TOML config files, from the environment and from the command line.
 
 ## The database
 
@@ -24,6 +24,60 @@ BACKLOG_MCP_DATABASE=~/work/backlog.sqlite3 backlog mcp
 
 The `database` key in a config file has the same effect. Give `--database` before the
 command name, because it is a global option.
+
+## PostgreSQL
+
+Several backlog servers can share one PostgreSQL database, for example the nodes of a cluster
+behind one load balancer. Install the `postgres` extra, which adds the psycopg driver:
+
+```bash
+uv tool install 'backlog-tiny-mcp[postgres]'
+```
+
+Then give a PostgreSQL URL as the database setting:
+
+```bash
+BACKLOG_MCP_DATABASE=postgresql://backlog:PASSWORD@db.example:5432/backlog backlog mcp --protocol http
+```
+
+A value that starts with `postgresql://` or `postgres://` selects PostgreSQL; any other value
+is the path of a SQLite file. Without the extra, a PostgreSQL URL stops the start-up with a
+message that names the extra. The logs show the URL without the password.
+
+The database must be empty, or one that backlog-mcp has created. On the first start, the
+server creates its tables; MCP sessions and notification events live in the same database.
+Each server keeps the vector index for semantic search in memory. A write through one server
+increments a change counter in the database, so the next search on another server reads the
+change. A change made with SQL outside backlog-mcp does not increment the counter, and the
+other servers do not see it in semantic search until they restart.
+
+Quoted text search uses the `pg_trgm` and `unaccent` extensions. Both are trusted, so the
+owner of the database creates them on the first start. If the role of backlog-mcp may not
+create them, the start-up stops with a message; then a superuser runs once:
+
+```sql
+CREATE EXTENSION pg_trgm;
+CREATE EXTENSION unaccent;
+```
+
+### PgBouncer
+
+backlog-mcp works behind PgBouncer in session mode and in transaction mode. Each backlog-mcp
+process keeps one connection to the database.
+
+- **Session mode** (`pool_mode = session`): PgBouncer gives each client connection its own
+  server connection for as long as the client stays connected. Set `default_pool_size` (or
+  `pool_size` of the database) to at least the number of backlog-mcp processes that use the
+  database. Otherwise a process waits for a free server connection and fails with
+  `query_wait_timeout`.
+- **Transaction mode** (`pool_mode = transaction`): use PgBouncer 1.22 or newer and set
+  `max_prepared_statements` above zero, for example `max_prepared_statements = 200`. The
+  psycopg driver prepares a statement that it runs often. With `max_prepared_statements = 0`,
+  such a statement fails with `prepared statement "_pg3_0" already exists`. The bundled libpq
+  of `psycopg[binary]` is recent enough for this.
+
+backlog-mcp uses only transaction-level advisory locks and keeps no session state, so it
+needs no other PgBouncer setting.
 
 ## Config files
 

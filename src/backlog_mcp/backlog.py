@@ -11,16 +11,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
-import aiosqlite
-
 from .computer import check, hostname
-from .database import Database
+from .db import QUERIES, Connection, Database, IntegrityError, Transaction, connect
 from .models import (
     Actor,
     Origin,
 )
 from .names import owner_name, project_name
-from .queries import QUERIES
 from .records import (
     Project,
     ProjectContents,
@@ -28,7 +25,6 @@ from .records import (
     Unset,
     to_project,
 )
-from .transaction import Transaction
 
 log = logging.getLogger(__name__)
 
@@ -102,7 +98,7 @@ class Backlog:
         computer: str | None = None,
     ) -> None:
         self.auth_type: Literal["basic", "jwt", "none"] = "none"
-        self.database = database if isinstance(database, Database) else Database(Path(database))
+        self.database = database if isinstance(database, Database) else connect(database)
         self.principal = principal
         self.cwd = Path(cwd).expanduser().resolve() if cwd else Path.cwd().resolve()
         #: Named by `--project`, and so fixed for the life of the process.
@@ -143,7 +139,7 @@ class Backlog:
         assert self.database.transaction is not None, "database is not open"
         return self.database.transaction
 
-    async def open(self) -> aiosqlite.Connection:
+    async def open(self) -> Connection:
         return await self.database.open(self.principal)
 
     async def close(self) -> None:
@@ -324,7 +320,7 @@ class Backlog:
 
     async def save(
         self,
-        connection: aiosqlite.Connection,
+        connection: Connection,
         transaction: Transaction,
         *,
         reference: str | None = None,
@@ -382,7 +378,7 @@ class Backlog:
         return updated
 
     async def delete(
-        self, project: Project, connection: aiosqlite.Connection, transaction: Transaction
+        self, project: Project, connection: Connection, transaction: Transaction
     ) -> ProjectContents:
         """Delete a project for good: its roots, tasks and notes.
 
@@ -411,9 +407,7 @@ class Backlog:
 __all__ = ["MARKERS", "Backlog", "Reach", "UnknownProject", "checkout_root", "slugify"]
 
 
-async def register(
-    connection: aiosqlite.Connection, actor: Actor, identity: str, name: str
-) -> None:
+async def register(connection: Connection, actor: Actor, identity: str, name: str) -> None:
 
     await QUERIES.register_principal(
         connection, identity=identity, handle=owner_name(identity), name=name
@@ -421,7 +415,7 @@ async def register(
 
 
 async def require(
-    connection: aiosqlite.Connection, actor: Actor, project_id: int, *, role: str = "reader"
+    connection: Connection, actor: Actor, project_id: int, *, role: str = "reader"
 ) -> str:
     row = await QUERIES.membership(connection, project_id=project_id, principal=actor.principal)
     if row is None:
@@ -432,15 +426,13 @@ async def require(
     return actual
 
 
-async def members(
-    connection: aiosqlite.Connection, actor: Actor, project_id: int
-) -> list[dict[str, str]]:
+async def members(connection: Connection, actor: Actor, project_id: int) -> list[dict[str, str]]:
     await require(connection, actor, project_id)
     return [dict(row) async for row in QUERIES.members(connection, project_id=project_id)]
 
 
 async def share(
-    connection: aiosqlite.Connection, actor: Actor, project_id: int, principal: str, role: str
+    connection: Connection, actor: Actor, project_id: int, principal: str, role: str
 ) -> None:
     await require(connection, actor, project_id, role="owner")
     if role not in {"reader", "editor"}:
@@ -455,7 +447,7 @@ async def share(
 
 
 async def attach_roots(
-    connection: aiosqlite.Connection, actor: Actor, projects: list[Project]
+    connection: Connection, actor: Actor, projects: list[Project]
 ) -> list[Project]:
     if not projects:
         return projects
@@ -471,23 +463,17 @@ async def attach_roots(
     return projects
 
 
-async def roots(
-    connection: aiosqlite.Connection, actor: Actor, project_id: int
-) -> list[ProjectRoot]:
+async def roots(connection: Connection, actor: Actor, project_id: int) -> list[ProjectRoot]:
     project = await read_project(connection, actor, project_id)
     return project.roots if project else []
 
 
-async def read_project(
-    connection: aiosqlite.Connection, actor: Actor, project_id: int
-) -> Project | None:
+async def read_project(connection: Connection, actor: Actor, project_id: int) -> Project | None:
     row = await QUERIES.project(connection, project_id=project_id, principal=actor.principal)
     return (await attach_roots(connection, actor, [to_project(row)]))[0] if row else None
 
 
-async def project_by_slug(
-    connection: aiosqlite.Connection, actor: Actor, slug: str
-) -> Project | None:
+async def project_by_slug(connection: Connection, actor: Actor, slug: str) -> Project | None:
     handle, local_slug = slug.split("/", 1) if "/" in slug else (None, slug)
     rows = [
         row
@@ -502,7 +488,7 @@ async def project_by_slug(
 
 
 async def project_by_root(
-    connection: aiosqlite.Connection, actor: Actor, root: Path | str, *, computer: str
+    connection: Connection, actor: Actor, root: Path | str, *, computer: str
 ) -> Project | None:
     row = await QUERIES.project_by_root(
         connection, computer=computer, root=str(root), principal=actor.principal
@@ -511,7 +497,7 @@ async def project_by_root(
 
 
 async def project_for_path(
-    connection: aiosqlite.Connection, actor: Actor, path: Path, *, computer: str
+    connection: Connection, actor: Actor, path: Path, *, computer: str
 ) -> Project | None:
     candidates = [str(path), *(str(parent) for parent in path.parents)]
     rows = QUERIES.projects_for_paths(
@@ -534,7 +520,7 @@ async def project_for_path(
 
 
 async def read_projects(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     archived: bool = False,
@@ -546,15 +532,13 @@ async def read_projects(
     return await attach_roots(connection, actor, [to_project(row) async for row in rows])
 
 
-async def computers(connection: aiosqlite.Connection, actor: Actor) -> list[str]:
+async def computers(connection: Connection, actor: Actor) -> list[str]:
     return [
         row["computer"] async for row in QUERIES.computers(connection, principal=actor.principal)
     ]
 
 
-async def slugs(
-    connection: aiosqlite.Connection, actor: Actor, *, owned: bool = False
-) -> list[str]:
+async def slugs(connection: Connection, actor: Actor, *, owned: bool = False) -> list[str]:
     if owned:
         return [
             row["slug"] async for row in QUERIES.owned_slugs(connection, principal=actor.principal)
@@ -565,7 +549,7 @@ async def slugs(
 
 
 async def add_project(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     slug: str,
@@ -607,7 +591,7 @@ async def add_project(
 
 
 async def add_root(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     project_id: int,
     *,
@@ -636,7 +620,7 @@ async def add_root(
             computer=computer,
             root=str(root),
         )
-    except aiosqlite.IntegrityError as error:
+    except IntegrityError as error:
         raise ValueError(f"path {root!s} on {computer!r} is already registered") from error
     project = await read_project(connection, actor, project_id)
     assert project is not None, "the project just updated is gone"
@@ -644,7 +628,7 @@ async def add_root(
 
 
 async def project_contents(
-    connection: aiosqlite.Connection, actor: Actor, project_id: int
+    connection: Connection, actor: Actor, project_id: int
 ) -> ProjectContents:
     await require(connection, actor, project_id)
     row = await QUERIES.project_contents(connection, project_id=project_id)
@@ -652,7 +636,7 @@ async def project_contents(
     return ProjectContents(row["tasks"], row["notes"], row["shared_notes"])
 
 
-async def delete_project(connection: aiosqlite.Connection, actor: Actor, project_id: int) -> bool:
+async def delete_project(connection: Connection, actor: Actor, project_id: int) -> bool:
 
     if await read_project(connection, actor, project_id) is None:
         return False
@@ -665,7 +649,7 @@ async def delete_project(connection: aiosqlite.Connection, actor: Actor, project
 
 
 async def update_project(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     project_id: int,
     *,

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import re
@@ -15,7 +14,6 @@ from threading import Lock
 from typing import TYPE_CHECKING, Annotated, Literal, Self
 from weakref import WeakKeyDictionary
 
-import aiosqlite
 import numpy as np
 from aiohttp_tiny_mcp import Extension
 from aiohttp_tiny_mcp.protocol.core import Failure, FailureKind, Rejected
@@ -25,11 +23,9 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from . import backlog as scope
 from .backlog import Backlog
-from .database import Database
+from .db import QUERIES, Connection, Database, SearchSyntaxError, Transaction, data_version
 from .models import Actor, CommentOut, NoteOut, ProjectOut, Status, TaskOut
-from .queries import QUERIES
 from .records import Comment, Note, Project, Task
-from .transaction import Transaction
 
 if TYPE_CHECKING:
     from model2vec import StaticModel
@@ -355,7 +351,7 @@ def build_indexes(previous: Indexes | None, changes: list[Change], *, replace: b
 
 
 async def snapshot(
-    backlog: Backlog, connection: aiosqlite.Connection
+    backlog: Backlog, connection: Connection
 ) -> tuple[list[Task], list[Note], list[Comment], list[Project]]:
     from . import server
 
@@ -374,13 +370,12 @@ class IndexState:
 
 @dataclass
 class Indexer:
-    connection: aiosqlite.Connection
+    connection: Connection
     transaction: Transaction
     pending: deque[Change | None] = field(default_factory=deque)
     states: dict[str, IndexState] = field(default_factory=dict)
     version: int | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    worker: asyncio.Task[None] | None = None
 
     async def refresh(self) -> None:
         async with self.lock:
@@ -451,14 +446,6 @@ class Indexer:
                 self.pending.extendleft(reversed(batch))
                 raise
 
-    async def run(self) -> None:
-        while True:
-            await asyncio.sleep(1)
-            try:
-                await self.refresh()
-            except Exception:
-                logging.getLogger(__name__).exception("Failed to update embeddings; will retry")
-
 
 indexers: WeakKeyDictionary[Database, Indexer] = WeakKeyDictionary()
 
@@ -478,30 +465,28 @@ def invalidate(backlog: Backlog) -> None:
 
 
 async def stop(database: Database) -> None:
-    if (indexer := indexers.pop(database, None)) and indexer.worker:
-        indexer.worker.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await indexer.worker
+    """Drop the index of a database that closes."""
+    indexers.pop(database, None)
 
 
-async def data_version(connection: aiosqlite.Connection) -> int:
-    # Cache invalidation is an inline PRAGMA exception; data queries belong in queries.sql.
-    async with connection.execute("PRAGMA data_version") as cursor:
-        row = await cursor.fetchone()
-    assert row is not None
-    return int(row[0])
+async def indexes(backlog: Backlog, connection: Connection, transaction: Transaction) -> Indexes:
+    """Refresh the index before each search, so that it shows every committed write.
 
-
-async def indexes(
-    backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
-) -> Indexes:
-    """Wait for the first index only; later searches use the last completed snapshot."""
+    The refresh reads the data version. It returns at once when the version is the same and
+    no local write is queued. Another process or another node changes the version. When the
+    refresh fails and an earlier index exists, the search uses the earlier index.
+    """
     indexer = indexers.setdefault(backlog.database, Indexer(connection, transaction))
     state = indexer.states.setdefault(backlog.principal, IndexState(backlog))
-    if state.indexes is None:
+    try:
         await indexer.refresh()
-    if indexer.worker is None:
-        indexer.worker = asyncio.create_task(indexer.run(), name="embeddings-indexer")
+    except Exception:
+        if state.indexes is None:
+            raise
+        # The queue keeps the failed batch. The next search tries again.
+        logging.getLogger(__name__).exception(
+            "Failed to update embeddings; the search uses the previous index"
+        )
     assert state.indexes is not None
     return state.indexes
 
@@ -555,7 +540,7 @@ def split_query(query: str) -> tuple[str | None, str | None]:
     phrases = list(re.finditer(r'"(?:[^"]|"")*"\*?', query))
     remainder = re.sub(r'"(?:[^"]|"")*"\*?', " ", query)
     if '"' in remainder:
-        raise ValueError("Invalid FTS5 expression: unterminated quote")
+        raise ValueError("Invalid text search expression: unterminated quote")
     # Operators and column filters belong to a text expression, not semantic prose.
     syntax = re.sub(r"-?(?:[\w]+|\{[\w\s]+\})\s*:", " ", remainder)
     syntax = re.sub(r",\s*\d+\s*(?=\))", "", syntax)
@@ -566,7 +551,7 @@ def split_query(query: str) -> tuple[str | None, str | None]:
 
 
 async def search(
-    args: Search, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: Search, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Matches:
     """Preserve exact text matches before fusing only semantic formulations."""
     modes = [split_query(text.strip()) for text in args.query]
@@ -617,7 +602,7 @@ def merge_matches(results: list[Matches], limit: int) -> Matches:
 
 
 async def search_mode(
-    args: Search, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: Search, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Matches:
     """Choose text or vector search, then fetch accessible records."""
     from . import server
@@ -700,10 +685,9 @@ async def search_mode(
                 if "projects" in args.kinds
                 else []
             )
-        except aiosqlite.OperationalError as error:
-            if any(token in str(error) for token in ("fts5:", "unterminated", "no such column")):
-                raise ValueError(f"Invalid FTS5 expression: {error}") from error
-            raise
+        except SearchSyntaxError as error:
+            # The message already starts with "Invalid text search expression".
+            raise ValueError(str(error)) from error
         exact_tasks = [TaskHit(**asdict(item), match="fts") for item in lexical_tasks]
         exact_notes = [NoteHit(**asdict(item), match="fts") for item in lexical_notes]
         exact_comments = [CommentHit(**asdict(item), match="fts") for item in lexical_comments]

@@ -45,7 +45,7 @@ every command has a short alias, shown in parentheses in `--help`. For example,
 | `--token TOKEN` | `BACKLOG_MCP_TOKEN` | JWT bearer token; excludes Basic authentication |
 | `--default-user USER` | `BACKLOG_MCP_DEFAULT_USER` | User name in local mode (default: `$USER`) |
 | `--timeout SECONDS` | `BACKLOG_MCP_TIMEOUT` | Request timeout (default: 120) |
-| `-d`, `--database FILE` | `BACKLOG_MCP_DATABASE` | SQLite file in local mode |
+| `-d`, `--database FILE` | `BACKLOG_MCP_DATABASE` | SQLite file or PostgreSQL URL in local mode |
 | `-r`, `--root DIR` | `BACKLOG_MCP_ROOT` | Directory that selects the project (default: the working directory) |
 | `-p`, `--project PROJECT` | `BACKLOG_MCP_PROJECT` | Project name, slug or path inside it |
 | `--computer NAME` | `BACKLOG_MCP_COMPUTER` | Name of this computer (default: the short host name) |

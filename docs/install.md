@@ -14,6 +14,9 @@ package and a suitable Python into an isolated environment:
 uv tool install backlog-tiny-mcp
 ```
 
+For a PostgreSQL database, install the `postgres` extra: `uv tool install
+'backlog-tiny-mcp[postgres]'`. See [Where the data lives](data.md#postgresql).
+
 The package on PyPI is `backlog-tiny-mcp`. The name `backlog-mcp` on PyPI belongs to another
 project. The package installs two commands: `backlog` and `backlog-mcp`. `uv tool dir --bin` prints the
 directory that holds them; it must be on your `PATH`.
@@ -106,6 +109,21 @@ docker run -d --name backlog \
   -e BACKLOG_MCP_AUTH_BASIC='alice:secret' \
   ghcr.io/mosquito/backlog-mcp:latest
 ```
+
+The image includes the `postgres` extra. To keep the data in PostgreSQL instead of the
+SQLite file, give a PostgreSQL URL in `BACKLOG_MCP_DATABASE`. Then several containers can
+serve the same database, and `/data` needs no volume:
+
+```bash
+docker run -d --name backlog \
+  --restart unless-stopped \
+  -p 127.0.0.1:3009:3009 \
+  -e BACKLOG_MCP_DATABASE='postgresql://backlog:PASSWORD@db.example:5432/backlog' \
+  -e BACKLOG_MCP_AUTH_BASIC='alice:secret' \
+  ghcr.io/mosquito/backlog-mcp:latest
+```
+
+See [Where the data lives](data.md#postgresql) for the PostgreSQL and PgBouncer settings.
 
 Open `http://127.0.0.1:3009/` for the browser interface. The MCP endpoint is
 `http://127.0.0.1:3009/mcp`.

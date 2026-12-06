@@ -265,8 +265,7 @@ async def test_watch_outlives_the_regular_request_timeout(remote: RemoteRunner) 
 
 
 def test_local_fallback_uses_a_child_and_closes_it(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db_setting: str
 ) -> None:
     monkeypatch.setattr(cli.paths, "config_files", list)
     monkeypatch.setenv("BACKLOG_MCP_PROTOCOL", "http")
@@ -287,7 +286,7 @@ def test_local_fallback_uses_a_child_and_closes_it(
         "--url",
         "",
         "--database",
-        str(tmp_path / "db.sqlite3"),
+        db_setting,
         "--root",
         str(tmp_path),
     ]

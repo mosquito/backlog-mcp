@@ -7,11 +7,18 @@ from pathlib import Path
 
 import aiosqlite
 import pytest
-from helpers import rows
 
-from backlog_mcp import migrate as migration
 from backlog_mcp.backlog import Backlog
-from backlog_mcp.migrate import APPLICATION_ID, MIGRATIONS, migrate
+from backlog_mcp.db.sqlite import migrate as migration
+from backlog_mcp.db.sqlite.migrate import APPLICATION_ID, MIGRATIONS, migrate
+
+pytestmark = pytest.mark.engine("sqlite")
+#: The number of SQLite migrations in the package.
+COUNT = len(list(MIGRATIONS.glob("*.sql")))
+
+
+async def rows(connection: aiosqlite.Connection, sql: str) -> list[aiosqlite.Row]:
+    return list(await connection.execute_fetchall(sql))
 
 
 async def test_fresh_schema_and_repeat() -> None:
@@ -172,7 +179,7 @@ async def test_memory_database_uses_same_connection() -> None:
     store = Backlog(Path(":memory:"))
     try:
         await store.open()
-        assert len(await rows(await store.open(), "SELECT * FROM migrations")) == 4
+        assert len(await rows(await store.open(), "SELECT * FROM migrations")) == COUNT
         assert await rows(await store.open(), "SELECT * FROM task_links") == []
     finally:
         await store.close()
@@ -183,7 +190,7 @@ async def test_concurrent_startups(tmp_path: Path) -> None:
     try:
         await asyncio.gather(*(store.open() for store in stores))
         for store in stores:
-            assert len(await rows(await store.open(), "SELECT * FROM migrations")) == 4
+            assert len(await rows(await store.open(), "SELECT * FROM migrations")) == COUNT
     finally:
         await asyncio.gather(*(store.close() for store in stores))
 
@@ -210,14 +217,15 @@ async def test_candidates_are_collected_on_a_worker_thread(
         MIGRATIONS / "0002-task-assignment.sql",
         MIGRATIONS / "0003-task-edit-claims.sql",
         MIGRATIONS / "0004-memory-visibility.sql",
+        MIGRATIONS / "0005-trigram-search.sql",
     }
 
 
 async def test_migration_logs_include_commit_and_no_work(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="backlog_mcp.migrate")
+    caplog.set_level(logging.INFO, logger="backlog_mcp.db.sqlite.migrate")
     async with aiosqlite.connect(":memory:") as connection:
         await migrate(connection)
-        assert "4 migrations needed" in caplog.messages
+        assert f"{COUNT} migrations needed" in caplog.messages
         assert "Applying migration 0001-initial.sql" in caplog.messages
         assert any(
             message.startswith("Applied migration 0001-initial.sql (sha256=")
@@ -231,7 +239,7 @@ async def test_migration_logs_include_commit_and_no_work(caplog: pytest.LogCaptu
 async def test_failed_batch_never_logs_applied_migrations(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="backlog_mcp.migrate")
+    caplog.set_level(logging.INFO, logger="backlog_mcp.db.sqlite.migrate")
     (tmp_path / "0001-initial.sql").write_bytes((MIGRATIONS / "0001-initial.sql").read_bytes())
     (tmp_path / "0002-failure.sql").write_text("INSERT INTO missing VALUES (1);")
     async with aiosqlite.connect(":memory:") as connection:
@@ -251,3 +259,14 @@ async def test_failed_batch_never_logs_applied_migrations(
             )
             == []
         )
+
+
+async def test_old_sqlite_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    from backlog_mcp.db import connect
+    from backlog_mcp.db.sqlite import sqlite3 as engine_sqlite3
+
+    monkeypatch.setattr(engine_sqlite3, "sqlite_version_info", (3, 44, 0))
+    database = connect(tmp_path / "old.sqlite3")
+    with pytest.raises(RuntimeError, match="needs 3.45.0 or newer"):
+        await database.open("alice")
+    assert not (tmp_path / "old.sqlite3").exists()

@@ -6,7 +6,7 @@ import pytest
 from aiohttp_tiny_mcp.client.base import BaseClient
 from aiohttp_tiny_mcp.protocol.models import CallToolResult, TextContent, TextResourceContents
 from aiohttp_tiny_mcp.testing import connect
-from helpers import mutate
+from helpers import External, mutate
 
 from backlog_mcp import backlog as scope
 from backlog_mcp import server as operations
@@ -294,7 +294,7 @@ async def test_search_prefixes_closed_tasks_and_updated_index(client: BaseClient
     assert (await call(client, "search", query=['"auth"*'], all_projects=True))["count"] == 2
     malformed = await client.call_tool("search", {"query": ['" OR *']})
     assert malformed.is_error
-    assert "Invalid FTS5 expression" in str(malformed.content)
+    assert "Invalid text search expression" in str(malformed.content)
 
     await call(client, "task_update", id=task["id"], title="Login", body="", tags=[])
     assert (await call(client, "search", query=['"auth"*'], min_score=1))["count"] == 0
@@ -573,12 +573,12 @@ async def test_search_covers_tasks_and_notes_together(client: BaseClient) -> Non
     saved = await call(client, "memory_save", title="dev vm", body="host: vm-3.internal")
     await call(client, "memory_save", title="staging", body="https://staging.example")
 
-    found = await call(client, "search", query=['"vm"'], limit=1)
+    found = await call(client, "search", query=['" vm"'], limit=1)
     assert found["count"] == 2
     assert [item["id"] for item in found["tasks"]] == [task["id"]]
     assert [item["id"] for item in found["memory"]] == [saved["id"]]
     #: The excerpt marks the hit, and the id is what a task body links to as `note #id`.
-    assert "[vm]" in found["memory"][0]["snippet"]
+    assert "[ vm]" in found["memory"][0]["snippet"]
     assert (await call(client, "search", query=["vm"], status=["todo"]))["tasks"] == []
     assert (await call(client, "search", query=["staging"]))["memory"][0]["title"] == "staging"
     assert (await call(client, "search", query=["nothing here"], min_score=1))["count"] == 0
@@ -874,15 +874,13 @@ async def test_whoami_does_not_create_a_project(client: BaseClient, backlog: Bac
 
 
 async def test_output_formats_principals_roots_and_seconds(
-    client: BaseClient, backlog: Backlog
+    client: BaseClient, backlog: Backlog, external: External
 ) -> None:
     task = await call(client, "task_add", title="Rounded timestamps")
-    connection = await backlog.open()
-    await connection.execute(
+    external.execute(
         "UPDATE tasks SET created_at=?, updated_at=? WHERE id=?",
         (1700000000.4, 1700000001.6, task["id"]),
     )
-    await connection.commit()
     shown = await call(client, "task_get", id=task["id"])
     assert shown["created_at"] == 1700000000 and type(shown["created_at"]) is int
     assert shown["updated_at"] == 1700000002 and type(shown["updated_at"]) is int
@@ -960,7 +958,7 @@ def test_published_output_schemas_describe_serialized_results() -> None:
 
 
 async def test_closed_timestamps_round_only_in_public_output(
-    client: BaseClient, backlog: Backlog
+    client: BaseClient, backlog: Backlog, external: External
 ) -> None:
     tasks = [
         await call(client, "task_add", title=f"Fractional closure {index}", status="done")
@@ -969,11 +967,10 @@ async def test_closed_timestamps_round_only_in_public_output(
     stamps = [1700000000.6, 1700000000.8]
     connection = await backlog.open()
     for task, stamp in zip(tasks, stamps, strict=True):
-        await connection.execute(
+        external.execute(
             "UPDATE tasks SET closed_at = ?, updated_at = ? WHERE id = ?",
             (stamp, stamp, task["id"]),
         )
-    await connection.commit()
     for full in (False, True):
         listed = await call(client, "task_list", status=["done"], order="recent", full=full)
         assert [item["id"] for item in listed["items"]] == [t["id"] for t in reversed(tasks)]
