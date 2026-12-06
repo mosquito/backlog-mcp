@@ -8,7 +8,8 @@ SELECT value FROM backlog_revision WHERE id = 1;
 
 -- name: register_principal(identity, handle, name)!
 INSERT INTO principals(identity, handle, name) VALUES (:identity, :handle, :name)
-ON CONFLICT(identity) DO UPDATE SET name = excluded.name WHERE principals.name != excluded.name;
+ON CONFLICT(identity) DO UPDATE SET name = excluded.name
+WHERE principals.kind = 'user' AND principals.name != excluded.name;
 
 -- name: claim_task(task_id, expected, assigned, now, principal, computer)!
 UPDATE tasks SET assigned = :assigned, updated_at = :now,
@@ -22,7 +23,7 @@ FROM tasks t JOIN projects p ON p.id = t.project_id
 JOIN principals u ON u.identity = p.owner
 WHERE t.assigned LIKE :pattern ESCAPE '\'
 AND substr(t.assigned, 1, length(:prefix)) = :prefix
-AND EXISTS (SELECT 1 FROM project_members m
+AND EXISTS (SELECT 1 FROM project_access m
             WHERE m.project_id = t.project_id AND m.principal = :principal)
 ORDER BY lower(t.assigned), t.id LIMIT NULLIF(:limit, -1) OFFSET :offset;
 
@@ -30,7 +31,7 @@ ORDER BY lower(t.assigned), t.id LIMIT NULLIF(:limit, -1) OFFSET :offset;
 SELECT COUNT(*) FROM tasks t
 WHERE t.assigned LIKE :pattern ESCAPE '\'
 AND substr(t.assigned, 1, length(:prefix)) = :prefix
-AND EXISTS (SELECT 1 FROM project_members m
+AND EXISTS (SELECT 1 FROM project_access m
             WHERE m.project_id = t.project_id AND m.principal = :principal);
 
 -- name: task_links(task_id, principal)
@@ -40,9 +41,9 @@ FROM task_links l JOIN tasks t ON t.id = l.target_id
 JOIN projects p ON p.id = t.project_id JOIN principals u ON u.identity = p.owner
 JOIN tasks source ON source.id = l.task_id
 WHERE l.task_id = :task_id
-AND EXISTS (SELECT 1 FROM project_members m
+AND EXISTS (SELECT 1 FROM project_access m
             WHERE m.project_id = p.id AND m.principal = :principal)
-AND EXISTS (SELECT 1 FROM project_members m
+AND EXISTS (SELECT 1 FROM project_access m
             WHERE m.project_id = source.project_id AND m.principal = :principal)
 ORDER BY l.relation, l.target_id;
 
@@ -83,7 +84,9 @@ UPDATE tasks SET updated_at = :now, updated_principal = :principal, updated_comp
 WHERE id IN (:task_id, :target_id);
 
 -- name: membership(project_id, principal)^
-SELECT role FROM project_members WHERE project_id = :project_id AND principal = :principal;
+-- The highest role of the person over every way of access (direct and through groups).
+SELECT role FROM project_access WHERE project_id = :project_id AND principal = :principal
+ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END LIMIT 1;
 
 -- name: members(project_id)
 SELECT m.principal, p.name, p.handle, m.role FROM project_members m
@@ -138,41 +141,42 @@ ORDER BY computer, root;
 
 -- name: member_roots(project_id)
 SELECT r.principal, r.computer, r.root FROM project_roots r
-JOIN project_members m ON m.project_id = r.project_id AND m.principal = r.principal
-WHERE r.project_id = :project_id ORDER BY r.principal, r.computer, r.root;
+WHERE r.project_id = :project_id AND EXISTS (SELECT 1 FROM project_access m
+    WHERE m.project_id = r.project_id AND m.principal = r.principal)
+ORDER BY r.principal, r.computer, r.root;
 
 -- name: project(project_id, principal)^
 SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS total_tasks,
 (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status IN ('todo', 'doing',
     'blocked')) AS open_tasks FROM projects p WHERE p.id = :project_id AND EXISTS (SELECT 1 FROM
-    project_members m WHERE m.project_id = p.id AND m.principal = :principal);
+    project_access m WHERE m.project_id = p.id AND m.principal = :principal);
 
 -- name: project_by_slug(slug, handle, principal)
 SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS total_tasks,
 (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status IN ('todo', 'doing',
     'blocked')) AS open_tasks FROM projects p JOIN principals u ON u.identity = p.owner
 WHERE p.slug = :slug AND (CAST(:handle AS text) IS NULL OR u.handle = :handle) AND EXISTS (SELECT 1 FROM
-    project_members m WHERE m.project_id = p.id AND m.principal = :principal);
+    project_access m WHERE m.project_id = p.id AND m.principal = :principal);
 
 -- name: project_by_root(computer, root, principal)^
 SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS total_tasks,
 (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status IN ('todo', 'doing',
     'blocked')) AS open_tasks FROM projects p JOIN project_roots r ON r.project_id = p.id
 WHERE r.computer = :computer AND r.root = :root AND r.principal = :principal AND EXISTS (SELECT 1
-    FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal);
+    FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal);
 
 -- name: projects_for_paths(computer, paths, principal)
 SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS total_tasks,
 (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status IN ('todo', 'doing',
     'blocked')) AS open_tasks FROM projects p JOIN project_roots r ON r.project_id = p.id
 WHERE r.computer = :computer AND r.root != '' AND r.root IN (SELECT value FROM jsonb_array_elements_text(CAST(:paths AS jsonb)))
-AND r.principal = :principal AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id
+AND r.principal = :principal AND EXISTS (SELECT 1 FROM project_access m WHERE m.project_id = p.id
     AND m.principal = :principal);
 
 -- name: projects(principal, archived, computer)
 SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS total_tasks,
 (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status IN ('todo', 'doing',
-    'blocked')) AS open_tasks FROM projects p WHERE EXISTS (SELECT 1 FROM project_members m WHERE
+    'blocked')) AS open_tasks FROM projects p WHERE EXISTS (SELECT 1 FROM project_access m WHERE
     m.project_id = p.id AND m.principal = :principal) AND (:archived OR p.archived = 0)
 AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer)) ORDER BY
@@ -180,7 +184,7 @@ AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
 
 -- name: computers(principal)
 SELECT DISTINCT r.computer FROM project_roots r JOIN projects p ON p.id = r.project_id
-WHERE r.principal = :principal AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id
+WHERE r.principal = :principal AND EXISTS (SELECT 1 FROM project_access m WHERE m.project_id = p.id
     AND m.principal = :principal) ORDER BY r.computer;
 
 -- name: owned_slugs(principal)
@@ -272,13 +276,13 @@ WHERE id = :note_id;
 -- name: task(task_id, principal)^
 SELECT t.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
     FROM tasks t JOIN projects p ON p.id = t.project_id WHERE t.id = :task_id AND EXISTS (SELECT 1
-    FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal);
+    FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal);
 
 -- name: comment(comment_id, principal)^
 SELECT c.id, c.task_id, c.body, c.kind, c.created_at, c.principal, c.computer, t.assigned AS task_assigned, t.project_id, (SELECT handle FROM principals WHERE identity
     = p.owner) || '/' || p.slug AS project FROM task_comments c
 JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = t.project_id WHERE c.id = :comment_id AND
-    EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal);
+    EXISTS (SELECT 1 FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal);
 
 -- name: count_comments(task_id)^
 SELECT COUNT(*) FROM task_comments WHERE task_id = :task_id;
@@ -287,7 +291,7 @@ SELECT COUNT(*) FROM task_comments WHERE task_id = :task_id;
 SELECT c.id, c.task_id, c.body, c.kind, c.created_at, c.principal, c.computer, t.assigned AS task_assigned, t.project_id, (SELECT handle FROM principals WHERE identity
     = p.owner) || '/' || p.slug AS project FROM task_comments c
 JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = t.project_id WHERE EXISTS (SELECT 1 FROM
-    project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+    project_access m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR t.project_id = :project_id)
 AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
@@ -299,7 +303,7 @@ AND (NOT :exclude_deleted OR t.status != 'deleted') ORDER BY c.created_at, c.id 
 
 -- name: tasks(principal, project_id, computer, statuses, tag, priority, ordering, limit, offset)
 SELECT t.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
-    FROM tasks t JOIN projects p ON p.id = t.project_id WHERE EXISTS (SELECT 1 FROM project_members
+    FROM tasks t JOIN projects p ON p.id = t.project_id WHERE EXISTS (SELECT 1 FROM project_access
     m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR t.project_id = :project_id)
 AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
@@ -315,7 +319,7 @@ CASE WHEN :ordering = 'recent' THEN t.id END DESC LIMIT NULLIF(:limit, -1) OFFSE
 
 -- name: count_tasks(principal, project_id, computer, statuses, tag, priority)^
 SELECT COUNT(*) AS found FROM tasks t JOIN projects p ON p.id = t.project_id WHERE EXISTS (SELECT 1
-    FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+    FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR t.project_id = :project_id)
 AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
@@ -325,7 +329,7 @@ AND (CAST(:priority AS bigint) IS NULL OR t.priority = :priority);
 
 -- name: tags(principal, project_id, computer, statuses, tag, priority)
 SELECT t.tags FROM tasks t JOIN projects p ON p.id = t.project_id
-WHERE EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal =
+WHERE EXISTS (SELECT 1 FROM project_access m WHERE m.project_id = p.id AND m.principal =
     :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR t.project_id = :project_id)
 AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
@@ -337,7 +341,7 @@ AND (CAST(:priority AS bigint) IS NULL OR t.priority = :priority) AND t.status !
 -- name: group_tasks(column, principal, project_id, computer, statuses, tag, priority)
 SELECT CASE :column WHEN 'status' THEN t.status WHEN 'priority' THEN CAST(t.priority AS text) END AS key,
 COUNT(*) AS found FROM tasks t JOIN projects p ON p.id = t.project_id WHERE EXISTS (SELECT 1 FROM
-    project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+    project_access m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR t.project_id = :project_id)
 AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
@@ -348,14 +352,14 @@ AND (CAST(:priority AS bigint) IS NULL OR t.priority = :priority) GROUP BY key;
 -- name: note(note_id, principal)^
 SELECT n.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
     FROM notes n JOIN projects p ON p.id = n.project_id WHERE n.id = :note_id AND EXISTS (SELECT 1
-    FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+    FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal)
     AND (n.shared = 1 OR n.created_principal = :principal);
 
 -- name: note_by_title(project_id, title, principal, shared, include_global)^
 SELECT n.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
     FROM notes n JOIN projects p ON p.id = n.project_id
     WHERE (n.project_id = :project_id OR (:include_global AND n.global_scope = 1)) AND n.title
-    = :title AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal =
+    = :title AND EXISTS (SELECT 1 FROM project_access m WHERE m.project_id = p.id AND m.principal =
     :principal) AND (n.shared = 1 OR n.created_principal = :principal)
     AND (CAST(:shared AS integer) IS NULL OR n.shared = CAST(:shared AS integer))
     ORDER BY (n.project_id = :project_id) DESC, n.shared, n.updated_at DESC, n.id DESC LIMIT 1;
@@ -369,7 +373,7 @@ DELETE FROM notes WHERE id = :note_id;
 
 -- name: notes(principal, project_id, computer, shared, tag, limit, offset)
 SELECT n.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
-    FROM notes n JOIN projects p ON p.id = n.project_id WHERE EXISTS (SELECT 1 FROM project_members
+    FROM notes n JOIN projects p ON p.id = n.project_id WHERE EXISTS (SELECT 1 FROM project_access
     m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (n.shared = 1 OR n.created_principal = :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR n.project_id = :project_id OR n.global_scope = 1)
@@ -382,7 +386,7 @@ LIMIT NULLIF(:limit, -1) OFFSET :offset;
 
 -- name: count_notes(principal, project_id, computer, shared, tag)^
 SELECT COUNT(*) AS found FROM notes n JOIN projects p ON p.id = n.project_id WHERE EXISTS (SELECT 1
-    FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+    FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (n.shared = 1 OR n.created_principal = :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR n.project_id = :project_id OR n.global_scope = 1)
 AND (CAST(:computer AS text) IS NULL OR n.global_scope = 1 OR EXISTS (SELECT 1 FROM project_roots r
@@ -394,7 +398,7 @@ AND (CAST(:tag AS text) IS NULL OR (',' || n.tags || ',') LIKE :tag);
 SELECT n.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
 FROM notes n JOIN projects p ON p.id = n.project_id
 WHERE n.global_scope = 1 AND (n.shared = 1 OR n.created_principal = :principal)
-AND EXISTS (SELECT 1 FROM project_members m
+AND EXISTS (SELECT 1 FROM project_access m
     WHERE m.project_id = p.id AND m.principal = :principal)
 ORDER BY n.updated_at DESC, n.id DESC;
 
@@ -405,7 +409,10 @@ JOIN task_links l ON l.task_id = t.id JOIN tasks target ON target.id = l.target_
 WHERE target.id = :task_id OR target.project_id = :project_id;
 
 -- name: notification_recipients(project_id)
-SELECT principal FROM project_members WHERE project_id = :project_id;
+-- People only: a group is not a recipient, its members are.
+SELECT DISTINCT a.principal FROM project_access a
+JOIN principals u ON u.identity = a.principal AND u.kind = 'user'
+WHERE a.project_id = :project_id;
 
 -- name: board_counts(project_id)^
 SELECT COUNT(*) AS total,
@@ -424,7 +431,7 @@ AND (t.status = 'blocked' OR EXISTS (
     SELECT 1 FROM task_links l JOIN tasks d ON d.id = l.target_id
     WHERE l.task_id = t.id AND l.relation = 'depends_on'
     AND (d.status NOT IN ('done', 'cancelled', 'deleted')
-         OR NOT EXISTS (SELECT 1 FROM project_members m
+         OR NOT EXISTS (SELECT 1 FROM project_access m
                         WHERE m.project_id = d.project_id AND m.principal = :principal))
 ));
 
@@ -436,7 +443,7 @@ AND NOT EXISTS (
     SELECT 1 FROM task_links l JOIN tasks d ON d.id = l.target_id
     WHERE l.task_id = t.id AND l.relation = 'depends_on'
     AND (d.status NOT IN ('done', 'cancelled', 'deleted')
-         OR NOT EXISTS (SELECT 1 FROM project_members m
+         OR NOT EXISTS (SELECT 1 FROM project_access m
                         WHERE m.project_id = d.project_id AND m.principal = :principal))
 );
 
@@ -448,7 +455,7 @@ AND NOT EXISTS (
     SELECT 1 FROM task_links l JOIN tasks d ON d.id = l.target_id
     WHERE l.task_id = t.id AND l.relation = 'depends_on'
     AND (d.status NOT IN ('done', 'cancelled', 'deleted')
-         OR NOT EXISTS (SELECT 1 FROM project_members m
+         OR NOT EXISTS (SELECT 1 FROM project_access m
                         WHERE m.project_id = d.project_id AND m.principal = :principal))
 )
 ORDER BY t.priority, t.created_at, t.id LIMIT 10;
@@ -481,7 +488,7 @@ WHERE (:scan OR p.id IN (
         SELECT id FROM projects WHERE f_unaccent(slug) ~* :match
         UNION SELECT id FROM projects WHERE f_unaccent(name) ~* :match
         UNION SELECT id FROM projects WHERE f_unaccent(description) ~* :match))
-AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+AND EXISTS (SELECT 1 FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (p.archived = 0)
 AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
@@ -495,7 +502,7 @@ SELECT c.id, c.task_id, c.body, c.kind, c.created_at, c.principal, c.computer,
 JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = t.project_id
 WHERE (:scan OR c.id IN (
         SELECT id FROM task_comments WHERE f_unaccent(body) ~* :match))
-AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+AND EXISTS (SELECT 1 FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR t.project_id = :project_id)
 AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
@@ -514,7 +521,7 @@ WHERE (:scan OR t.id IN (
         UNION SELECT id FROM tasks WHERE f_unaccent(title) ~* :match
         UNION SELECT id FROM tasks WHERE f_unaccent(body) ~* :match
         UNION SELECT id FROM tasks WHERE f_unaccent(tags) ~* :match))
-AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+AND EXISTS (SELECT 1 FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR t.project_id = :project_id)
 AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
@@ -531,10 +538,39 @@ WHERE (:scan OR n.id IN (
         SELECT id FROM notes WHERE f_unaccent(title) ~* :match
         UNION SELECT id FROM notes WHERE f_unaccent(body) ~* :match
         UNION SELECT id FROM notes WHERE f_unaccent(tags) ~* :match))
-AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+AND EXISTS (SELECT 1 FROM project_access m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (n.shared = 1 OR n.created_principal = :principal)
 AND (CAST(:project_id AS bigint) IS NULL OR n.project_id = :project_id OR n.global_scope = 1)
 AND (CAST(:computer AS text) IS NULL OR n.global_scope = 1 OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
 AND (CAST(:shared AS integer) IS NULL OR n.shared = CAST(:shared AS integer))
 AND (CAST(:tag AS text) IS NULL OR (',' || n.tags || ',') LIKE :tag);
+
+-- name: principal_kind(identity)$
+SELECT kind FROM principals WHERE identity = :identity;
+
+-- name: add_group(identity, handle, name)!
+INSERT INTO principals(identity, handle, name, kind) VALUES (:identity, :handle, :name, 'group');
+
+-- name: group_role(group_identity, principal)$
+SELECT role FROM group_members WHERE group_identity = :group_identity AND principal = :principal;
+
+-- name: save_group_member(group_identity, principal, role)!
+INSERT INTO group_members(group_identity, principal, role) VALUES (:group_identity, :principal, :role)
+ON CONFLICT(group_identity, principal) DO UPDATE SET role = excluded.role;
+
+-- name: delete_group_member(group_identity, principal)!
+DELETE FROM group_members WHERE group_identity = :group_identity AND principal = :principal;
+
+-- name: count_group_owners(group_identity)$
+SELECT COUNT(*) FROM group_members WHERE group_identity = :group_identity AND role = 'owner';
+
+-- name: group_members(group_identity)
+SELECT g.principal, p.name, p.handle, g.role FROM group_members g
+JOIN principals p ON p.identity = g.principal
+WHERE g.group_identity = :group_identity ORDER BY g.role, g.principal;
+
+-- name: groups_of(principal)
+SELECT p.identity, p.handle, p.name, g.role FROM group_members g
+JOIN principals p ON p.identity = g.group_identity
+WHERE g.principal = :principal ORDER BY p.handle;

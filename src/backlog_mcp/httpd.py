@@ -81,6 +81,9 @@ def bind(backlog: Backlog, configured: Registry | None = None) -> Middleware:
             use(view)
             if configured is not None:
                 ACTIVE_REGISTRY.set(configured)
+        except PermissionError as error:
+            # A group name is not an account.
+            raise web.HTTPUnauthorized(text=str(error)) from error
         except ValueError as error:
             raise web.HTTPBadRequest(text=str(error)) from error
         response = await handler(request)
@@ -214,8 +217,12 @@ def application(
         connection = await backlog.open()
         try:
             for user, _password in accounts:
-                async with backlog.transaction:
-                    await register(connection, backlog.actor, user_identity(user), user)
+                try:
+                    async with backlog.transaction:
+                        await register(connection, backlog.actor, user_identity(user), user)
+                except PermissionError as error:
+                    # The server starts without this account. Its requests get 401.
+                    log.error("Basic user is not registered: %s", error)
             log.info("database %s", backlog.database.location)
             async for _ in storage.cleanup_ctx(app):
                 yield

@@ -33,7 +33,14 @@ READS = frozenset(
 #: Tables with an identity column `id`, and tables without one.
 NUMBERED = ("projects", "tasks", "notes", "task_comments")
 UNNUMBERED = frozenset(
-    {"principals", "project_members", "project_roots", "task_links", "task_edit_claims"}
+    {
+        "principals",
+        "group_members",
+        "project_members",
+        "project_roots",
+        "task_links",
+        "task_edit_claims",
+    }
 )
 #: The change counter state of each open connection.
 REVISIONS: WeakKeyDictionary[AsyncConnection[Any], Revision] = WeakKeyDictionary()

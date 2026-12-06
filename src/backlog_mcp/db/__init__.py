@@ -177,6 +177,8 @@ class Database(ABC):
                         handle=owner_name(principal),
                         name=owner_name(principal),
                     )
+                    if await QUERIES.principal_kind(connection, identity=principal) == "group":
+                        raise PermissionError(f"{principal!r} is a group: a group cannot sign in")
             except BaseException:
                 await connection.close()
                 raise

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from .auth import user_identity
 from .computer import check, hostname
 from .db import QUERIES, Connection, Database, IntegrityError, Transaction, connect
 from .models import (
@@ -408,10 +409,86 @@ __all__ = ["MARKERS", "Backlog", "Reach", "UnknownProject", "checkout_root", "sl
 
 
 async def register(connection: Connection, actor: Actor, identity: str, name: str) -> None:
-
+    """Record an account that signed in. A group name never signs in."""
     await QUERIES.register_principal(
         connection, identity=identity, handle=owner_name(identity), name=name
     )
+    if await QUERIES.principal_kind(connection, identity=identity) == "group":
+        raise PermissionError(f"{identity!r} is a group: a group cannot sign in")
+
+
+ROLES = ("owner", "editor", "reader")
+
+
+async def create_group(connection: Connection, actor: Actor, name: str) -> str:
+    """Create a group; the creator becomes its owner. Return the group identity.
+
+    Groups and users share one namespace, so the name of a user cannot become a group.
+    """
+    identity = user_identity(name)
+    if await QUERIES.principal_kind(connection, identity=identity) is not None:
+        raise ValueError(f"the name {name!r} is taken by a user or a group")
+    try:
+        await QUERIES.add_group(
+            connection, identity=identity, handle=owner_name(identity), name=name
+        )
+    except IntegrityError as error:
+        raise ValueError(f"the name {name!r} is taken by a user or a group") from error
+    await QUERIES.save_group_member(
+        connection, group_identity=identity, principal=actor.principal, role="owner"
+    )
+    return identity
+
+
+async def require_group(
+    connection: Connection, actor: Actor, group: str, *, role: str = "reader"
+) -> str:
+    """The role of the actor in a group; an error when the role is lower than `role`."""
+    if await QUERIES.principal_kind(connection, identity=group) != "group":
+        raise LookupError(f"no group {group!r}")
+    actual = await QUERIES.group_role(connection, group_identity=group, principal=actor.principal)
+    if actual is None:
+        raise LookupError(f"no group {group!r}")
+    if ROLES.index(actual) > ROLES.index(role):
+        raise PermissionError(f"group {group!r} requires {role} access")
+    return str(actual)
+
+
+async def save_group_member(
+    connection: Connection, actor: Actor, group: str, principal: str, role: str
+) -> None:
+    """Add a person to a group or change their role. Only group owners may do it."""
+    if role not in ROLES:
+        raise ValueError(f"role must be one of {', '.join(ROLES)}")
+    await require_group(connection, actor, group, role="owner")
+    if await QUERIES.principal_kind(connection, identity=principal) != "user":
+        raise LookupError(f"no user {principal!r}")
+    current = await QUERIES.group_role(connection, group_identity=group, principal=principal)
+    if current == "owner" and role != "owner":
+        await keep_an_owner(connection, group)
+    await QUERIES.save_group_member(
+        connection, group_identity=group, principal=principal, role=role
+    )
+
+
+async def remove_group_member(
+    connection: Connection, actor: Actor, group: str, principal: str
+) -> bool:
+    """Remove a person from a group. Owners remove anyone; a member may leave."""
+    if principal != actor.principal:
+        await require_group(connection, actor, group, role="owner")
+    current = await QUERIES.group_role(connection, group_identity=group, principal=principal)
+    if current is None:
+        return False
+    if current == "owner":
+        await keep_an_owner(connection, group)
+    await QUERIES.delete_group_member(connection, group_identity=group, principal=principal)
+    return True
+
+
+async def keep_an_owner(connection: Connection, group: str) -> None:
+    if await QUERIES.count_group_owners(connection, group_identity=group) <= 1:
+        raise ValueError(f"group {group!r} must keep at least one owner")
 
 
 async def require(
