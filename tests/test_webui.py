@@ -126,7 +126,9 @@ async def test_index_preloads_eager_assets(backlog: Backlog) -> None:
     async with TestClient(TestServer(application(backlog, console=False))) as client:
         response = await client.get("/ui/")
         hints = dict(re.findall(r"</ui/static/([^>]+)>; ([^,]+)", response.headers["Link"]))
-        pending = ["app.js"]
+        pending = re.findall(
+            r'<script type="module" src="/ui/static/([^"]+)"', await response.text()
+        )
         modules = set()
         while pending:
             name = pending.pop()

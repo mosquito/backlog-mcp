@@ -7,6 +7,7 @@ from aiohttp_tiny_mcp.console import Console
 
 STATIC = Path(__file__).with_name("static")
 MODULES = (
+    "search-shortcut.js",
     "app.js",
     "credentials.js",
     "mcp.js",

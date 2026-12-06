@@ -12,15 +12,26 @@ try {
       Object.defineProperty(navigator, "platform", { value });
     }, platform);
   }
-  await page.goto(process.env.UI_URL || "http://127.0.0.1:3027/ui/");
-  await page.waitForFunction(() => document.querySelector("#principal").textContent);
+  const { promise: loadApp, resolve: releaseApp } = Promise.withResolvers();
+  await page.route("**/ui/static/app.js", async (route) => {
+    await loadApp;
+    await route.continue();
+  });
+  await page.goto(process.env.UI_URL || "http://127.0.0.1:3027/ui/", { waitUntil: "commit" });
 
   const mac = (platform || await page.evaluate(() => navigator.platform)).startsWith("Mac");
   const button = page.locator("#search-open");
   const hint = button.locator("kbd");
   const dialog = page.locator("#search-dialog");
   const query = page.locator("#search-query");
-  assert.equal(await hint.textContent(), mac ? "⌘ K" : "Ctrl K");
+  const label = mac ? "⌘ K" : "Ctrl K";
+  try {
+    await hint.filter({ hasText: label }).waitFor({ timeout: 5000 });
+  } finally {
+    releaseApp();
+  }
+  await page.waitForFunction(() => document.querySelector("#principal").textContent);
+  assert.equal(await hint.textContent(), label);
   for (const width of [1280, 600, 320]) {
     await page.setViewportSize({ width, height: 800 });
     assert.ok(await hint.isVisible(), `Search shortcut is hidden at ${width}px`);
@@ -37,6 +48,7 @@ try {
     code: "KeyK",
     ctrlKey: !mac,
     metaKey: mac,
+    bubbles: true,
     cancelable: true,
   })), mac);
   assert.equal(allowed, false);
