@@ -605,3 +605,6 @@ FROM project_members m JOIN projects p ON p.id = m.project_id
 JOIN principals u ON u.identity = p.owner
 WHERE m.principal = :group_identity
 ORDER BY full_name;
+
+-- name: demote_owner_members(project_id)!
+UPDATE project_members SET role = 'editor' WHERE project_id = :project_id AND role = 'owner';

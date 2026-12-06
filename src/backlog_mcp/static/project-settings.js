@@ -36,7 +36,9 @@ export async function projectSettings(project, actions) {
                 button("Change role", () => share(member)),
                 button("Remove access", () => unshare(member.principal)),
               )
-            : null,
+            : !owner && username(member.principal) === username(principal)
+              ? el("span", { class: "member-actions" }, button("Leave", () => leave()))
+              : null,
         ),
       ),
     );
@@ -143,6 +145,18 @@ export async function projectSettings(project, actions) {
       onSubmit: async () => show(await call("project_unshare", { project, principal })),
     });
   }
+  async function leave() {
+    await modal({
+      title: "Leave project",
+      description: `You lose your direct access to ${project}. Access through a group stays.`,
+      action: "Leave project",
+      danger: true,
+      onSubmit: async () => {
+        await call("project_unshare", { project, principal });
+        navigate("/ui/");
+      },
+    });
+  }
   async function moveProject() {
     let names = [];
     try {
@@ -167,7 +181,7 @@ export async function projectSettings(project, actions) {
     let moved;
     const saved = await modal({
       title: "Move project",
-      description: `Give the project to a group that you own, or to a user. A user gets it without a confirmation, and you lose your access unless you share it again. Tasks, notes, comments and bindings stay. The name changes to owner/${slug}, and the old name ${project} stops working: update --project and ?project= settings that use it.`,
+      description: `Give the project to a group that you own, or to a user. A user gets it without a confirmation, and you stay an editor until you leave. Tasks, notes, comments and bindings stay. The name changes to owner/${slug}, and the old name ${project} stops working: update --project and ?project= settings that use it.`,
       content: [field("New owner", target), suggestions],
       action: "Move project",
       onSubmit: async () => {
@@ -175,10 +189,9 @@ export async function projectSettings(project, actions) {
       },
     });
     if (!saved || !moved) return;
-    // A project given to another user is no longer open to its previous owner.
-    if (moved.full_name.startsWith(`${you}/`) || names.some((name) => moved.full_name.startsWith(`${name}/`)))
-      navigate(projectRoute(moved.full_name, new URLSearchParams({ view: "settings" })));
-    else navigate("/ui/");
+    // After a transfer to another user the previous owner stays an editor; "none" means no access.
+    if (moved.role === "none") navigate("/ui/");
+    else navigate(projectRoute(moved.full_name, new URLSearchParams({ view: "settings" })));
   }
   function changeView(view) {
     try {

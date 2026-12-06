@@ -391,14 +391,26 @@ async def test_a_project_owner_gives_a_project_to_another_user(backlog: Backlog)
         )
         moved = await call(alice, "project_save", project=project["full_name"], owner="bob")
         assert (moved["id"], moved["full_name"]) == (project["id"], "bob/handover")
-        # bob owns it and sees the task; alice lost her owner access; carol keeps her share.
+        # bob owns it and sees the task; alice stays an editor; carol keeps her share.
         assert (await call(bob, "task_get", id=task["id"]))["project"] == "bob/handover"
         members = await call(bob, "project_members", project="bob/handover")
         assert sorted((m["handle"], m["role"]) for m in members["items"]) == [
+            ("alice", "editor"),
             ("bob", "owner"),
             ("carol", "reader"),
         ]
+        assert moved["role"] == "editor"
+        # carol cannot remove alice; alice leaves by herself and loses the project.
+        assert "owner" in await refused(
+            carol, "project_unshare", project="bob/handover", principal="alice"
+        )
+        left = await call(alice, "project_unshare", project="bob/handover", principal="alice")
+        assert left["items"] == []
         assert (await call(alice, "project_list", all_computers=True))["items"] == []
+        # The owner cannot leave.
+        assert "cannot be removed" in await refused(
+            bob, "project_unshare", project="bob/handover", principal="bob"
+        )
         # bob has the slug now: another project of that name cannot come to him.
         again = await call(alice, "project_save", root="", name="Handover")
         assert "already has" in await refused(

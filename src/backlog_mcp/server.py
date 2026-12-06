@@ -635,7 +635,8 @@ async def project_share(
 async def project_unshare(
     args: UnshareProject, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Members:
-    """Remove the direct access of a user or a group. Only the owner can unshare.
+    """Remove the direct access of a user or a group. The owner removes anyone; a member can
+    remove their own access to leave the project.
     Read backlog://guide/projects for rules."""
     from .auth import user_identity
 
@@ -646,6 +647,9 @@ async def project_unshare(
             raise LookupError(f"{args.principal!r} is not a direct member of the project")
     embeddings.invalidate(backlog)
     await changed(project_event(project, Action.UPDATED, computer=backlog.computer))
+    if await read_project(connection, backlog.actor, project.id) is None:
+        # The caller left the project and sees its members no more.
+        return Members(items=[], principal=backlog.principal, computer=backlog.computer)
     return await member_details(backlog, connection, project.id)
 
 

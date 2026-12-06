@@ -554,9 +554,10 @@ async def groups(connection: Connection, actor: Actor) -> list[dict[str, Any]]:
 async def move_project(connection: Connection, actor: Actor, project_id: int, owner: str) -> None:
     """Give a project to a new owner: a group that the actor owns, or any user.
 
-    The actor must own the project; the receiver does not confirm. The direct owners lose
-    their direct membership. A group gives the owner role to its owners; a user owner gets a
-    direct owner membership.
+    The actor must own the project; the receiver does not confirm. On a transfer to another
+    user, the previous direct owners become editors; on other moves they lose the direct
+    membership. A group gives the owner role to its owners; a user owner gets a direct owner
+    membership.
     Other members, roots, tasks, notes, comments and links stay.
     """
     await require(connection, actor, project_id, role="owner")
@@ -578,7 +579,11 @@ async def move_project(connection: Connection, actor: Actor, project_id: int, ow
         await QUERIES.move_project(connection, project_id=project_id, owner=owner, now=time.time())
     except IntegrityError as error:
         raise ValueError(taken) from error
-    await QUERIES.delete_owner_members(connection, project_id=project_id)
+    if kind == "user" and owner != actor.principal:
+        # A transfer: the previous direct owners stay editors and can leave by themselves.
+        await QUERIES.demote_owner_members(connection, project_id=project_id)
+    else:
+        await QUERIES.delete_owner_members(connection, project_id=project_id)
     if kind == "user":
         await QUERIES.save_member(connection, project_id=project_id, principal=owner, role="owner")
 
@@ -641,12 +646,15 @@ async def share(
 
 
 async def unshare(connection: Connection, actor: Actor, project_id: int, principal: str) -> bool:
-    """Remove the direct membership of a user or a group. Only the owner can do it.
+    """Remove the direct membership of a user or a group. The owner removes anyone; a member
+    removes their own membership (leaves the project).
 
     Access through a group that owns the project or that is a member stays.
     Return False when the principal is not a direct member.
     """
-    await require(connection, actor, project_id, role="owner")
+    await require(
+        connection, actor, project_id, role="reader" if principal == actor.principal else "owner"
+    )
     rows = [row async for row in QUERIES.members(connection, project_id=project_id)]
     current = next((row for row in rows if row["principal"] == principal), None)
     if current is None:

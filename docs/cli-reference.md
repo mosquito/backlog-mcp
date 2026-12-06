@@ -214,7 +214,7 @@ with direct access.
 
 `projects move` gives a project that you own to a group that you own, or to a user: use it
 to take a project out of a group or to hand it over. The user does not confirm, and the
-previous owner loses the owner access. The project keeps its id, tasks, notes, comments, links and
+previous owner stays an editor. `projects unshare TARGET YOUR-NAME` leaves a project. The project keeps its id, tasks, notes, comments, links and
 directories; its name changes, for example from `alice/my-project` to `team/my-project`, and
 the old name stops working. An owner that already has a project with the same slug refuses
 it. `init NAME --owner GROUP` creates the project in a group from the start.
