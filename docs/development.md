@@ -111,6 +111,35 @@ The console tests in `tests/webui_*.mjs` use the Node.js test runner and need no
 `tests/webui_agent_config.mjs` calls `uv run python`, so run `make sync` first. The
 scripts in `tests/browser/` drive a real browser with Playwright. CI does not run them.
 
+## Test both database engines
+
+Each test that needs a database runs once on SQLite and once on PostgreSQL. The `engine`
+fixture gives the engine; `@pytest.mark.engine("sqlite")` limits a test to the named engines.
+Tests of the SQLite engine itself live in `tests/db/sqlite/`.
+
+For PostgreSQL, the tests use the server in `POSTGRES_URL`. Without it, they start a
+`postgres:17-alpine` container through Docker, and they skip when Docker is not available.
+Each test gets its own database, copied from a migrated template. CI sets `POSTGRES_URL`, so a
+PostgreSQL failure fails CI.
+
+To run only one engine, select its parameter:
+
+```bash
+uv run pytest -k sqlite
+uv run pytest -k postgres
+```
+
+`scripts/pgbouncer_stand.sh` runs the PostgreSQL tests through PgBouncer in Docker. Give the
+pool mode and `max_prepared_statements`; `POOL_SIZE` sets `default_pool_size` (default 5):
+
+```bash
+scripts/pgbouncer_stand.sh transaction 200
+POOL_SIZE=10 scripts/pgbouncer_stand.sh session 0
+```
+
+The script sets `POSTGRES_POOLER_URL`. With it, the application connects through the pooler,
+while the fixtures create and drop the test databases on the server itself.
+
 ## Run a local server
 
 ```bash

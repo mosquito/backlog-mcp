@@ -146,7 +146,9 @@ def db_setting(engine: str, tmp_path: Path, request: pytest.FixtureRequest) -> I
             )
         )
     try:
-        yield database_url(server, name)
+        # POSTGRES_POOLER_URL sends the application through a pooler such as PgBouncer.
+        # The fixtures create and drop the databases on the server itself.
+        yield database_url(os.environ.get("POSTGRES_POOLER_URL") or server, name)
     finally:
         dropper.submit(drop_database, server, name)
 

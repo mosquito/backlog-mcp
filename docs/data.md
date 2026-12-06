@@ -53,6 +53,25 @@ other servers do not see it in semantic search until they restart.
 
 Quoted text search is not available on PostgreSQL yet.
 
+### PgBouncer
+
+backlog-mcp works behind PgBouncer in session mode and in transaction mode. Each backlog-mcp
+process keeps one connection to the database.
+
+- **Session mode** (`pool_mode = session`): PgBouncer gives each client connection its own
+  server connection for as long as the client stays connected. Set `default_pool_size` (or
+  `pool_size` of the database) to at least the number of backlog-mcp processes that use the
+  database. Otherwise a process waits for a free server connection and fails with
+  `query_wait_timeout`.
+- **Transaction mode** (`pool_mode = transaction`): use PgBouncer 1.22 or newer and set
+  `max_prepared_statements` above zero, for example `max_prepared_statements = 200`. The
+  psycopg driver prepares a statement that it runs often. With `max_prepared_statements = 0`,
+  such a statement fails with `prepared statement "_pg3_0" already exists`. The bundled libpq
+  of `psycopg[binary]` is recent enough for this.
+
+backlog-mcp uses only transaction-level advisory locks and keeps no session state, so it
+needs no other PgBouncer setting.
+
 ## Config files
 
 The `backlog` and `backlog-mcp` commands read these TOML files, in this order:
