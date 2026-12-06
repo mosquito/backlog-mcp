@@ -6,7 +6,7 @@ import pytest
 
 from backlog_mcp import server
 from backlog_mcp.backlog import Backlog
-from backlog_mcp.transaction import Transaction
+from backlog_mcp.db.sqlite.transaction import Transaction
 
 
 async def test_batch_commits_once_and_rolls_back_on_failure(backlog: Backlog) -> None:

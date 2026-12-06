@@ -11,7 +11,6 @@ from contextvars import ContextVar
 from importlib.resources import files
 from typing import Any, Literal
 
-import aiosqlite
 from aiohttp_tiny_mcp import (
     Authentication,
     Exchange,
@@ -42,6 +41,7 @@ from .backlog import (
     slugs,
 )
 from .computer import hostname
+from .db import QUERIES, Connection, ProtocolStorage, Transaction
 from .models import (
     CLOSED_STATUSES,
     EVENT_KEY,
@@ -87,8 +87,6 @@ from .models import (
     relation,
 )
 from .names import owner_name, principal_label, principal_user
-from .protocol_storage import ProtocolHub, ProtocolSessions, ProtocolStorage
-from .queries import QUERIES
 from .records import (
     NOTE_LIMIT,
     AssignmentConflict,
@@ -106,7 +104,6 @@ from .records import (
     to_project,
     to_task,
 )
-from .transaction import Transaction
 from .version import VERSION
 
 log = logging.getLogger(__name__)
@@ -137,7 +134,7 @@ async def active(ex: Exchange) -> Backlog:
     return ACTIVE.get()
 
 
-async def active_connection(ex: Exchange) -> aiosqlite.Connection:
+async def active_connection(ex: Exchange) -> Connection:
     return await ACTIVE.get().open()
 
 
@@ -148,7 +145,7 @@ async def active_transaction(ex: Exchange) -> Transaction:
 
 
 registry.provide(Backlog, active)
-registry.provide(aiosqlite.Connection, active_connection)
+registry.provide(Connection, active_connection)
 registry.provide(Transaction, active_transaction)
 registry.extension(embeddings.extension)
 
@@ -174,13 +171,13 @@ def persistent_registry(
     backlog: Backlog, policies: Sequence[Authentication] = ()
 ) -> tuple[Registry, ProtocolStorage]:
     """Use the application database for protocol sessions and notification events."""
-    storage = ProtocolStorage(backlog)
+    storage, hub, sessions = backlog.database.protocol(backlog.open)
     configured = Registry(
         "backlog",
         VERSION,
         instructions=registry.instructions,
-        hub=ProtocolHub(storage),
-        session_store=ProtocolSessions(storage),
+        hub=hub,
+        session_store=sessions,
         auth=policies or None,
         page_size=registry.page_size,
         icons=ICONS,
@@ -579,18 +576,14 @@ class Members(Actor):
 
 
 @registry.tool(icons=[Icons.USERS])
-async def project_members(
-    args: ProjectRef, backlog: Backlog, connection: aiosqlite.Connection
-) -> Members:
+async def project_members(args: ProjectRef, backlog: Backlog, connection: Connection) -> Members:
     """List project members, roles and their computer/path bindings. Members only.
     Read backlog://guide/projects for rules."""
     project = await backlog.resolve(args.project)
     return await member_details(backlog, connection, project.id)
 
 
-async def member_details(
-    backlog: Backlog, connection: aiosqlite.Connection, project_id: int
-) -> Members:
+async def member_details(backlog: Backlog, connection: Connection, project_id: int) -> Members:
     return Members(
         items=await members(connection, backlog.actor, project_id),
         roots=[
@@ -604,7 +597,7 @@ async def member_details(
 
 @registry.tool(icons=[Icons.USERS])
 async def project_share(
-    args: ShareProject, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: ShareProject, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Members:
     """Grant read or edit access to a registered principal. Only the owner can share.
     Read backlog://guide/projects for rules."""
@@ -951,7 +944,7 @@ class StatsOf(BaseModel):
 @registry.tool(
     title="Current identity", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.USER]
 )
-async def whoami(args: Nothing, backlog: Backlog, connection: aiosqlite.Connection) -> Identity:
+async def whoami(args: Nothing, backlog: Backlog, connection: Connection) -> Identity:
     """Report principal as user@computer, authentication type and owner handle without selecting a
     project.
     Read backlog://guide/projects for rules."""
@@ -978,9 +971,7 @@ class ReadBoard(BaseModel):
 @registry.tool(
     title="Project board", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.CHART_LINE]
 )
-async def project_board(
-    args: ReadBoard, backlog: Backlog, connection: aiosqlite.Connection
-) -> ProjectBoard:
+async def project_board(args: ReadBoard, backlog: Backlog, connection: Connection) -> ProjectBoard:
     """Start here for project context, counts and ready/claimed tasks.
     Read every entry in global_memory before work: all visible global entries are included in full.
     Verify principal and roots, then call memory_list(project=<returned full_name>).
@@ -1008,9 +999,7 @@ async def project_board(
 @registry.tool(
     title="List projects", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.FOLDER]
 )
-async def project_list(
-    args: ListProjects, backlog: Backlog, connection: aiosqlite.Connection
-) -> Projects:
+async def project_list(args: ListProjects, backlog: Backlog, connection: Connection) -> Projects:
     """List registered projects with open and total task counts.
 
     `computer` lists another computer's projects, `all_computers` every project there is.
@@ -1036,7 +1025,7 @@ async def project_list(
     title="Register or update a project", annotations=Hint.IDEMPOTENT, icons=[Icons.FLOPPY_DISK]
 )
 async def project_save(
-    args: SaveProject, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: SaveProject, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> ProjectOut:
     """Register a project or update its name, description, language, or archive status.
 
@@ -1070,7 +1059,7 @@ async def project_delete(
     args: DeleteProject,
     ex: Exchange,
     backlog: Backlog,
-    connection: aiosqlite.Connection,
+    connection: Connection,
     transaction: Transaction,
 ) -> ProjectDeleted:
     """Delete a project with every task and memory entry on its board, and free its directories.
@@ -1136,7 +1125,7 @@ async def project_delete(
 
 @registry.tool(title="Add a task", icons=[Icons.PLUS])
 async def task_add(
-    args: AddTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: AddTask, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> TaskOut:
     """Create a task for work that spans more than one step or session. Search for an existing task
     first. See backlog://guide/tasks."""
@@ -1160,9 +1149,7 @@ async def task_add(
 @registry.tool(
     title="List tasks", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.LAYER_GROUP]
 )
-async def task_list(
-    args: ListTasks, backlog: Backlog, connection: aiosqlite.Connection
-) -> Tasks | FullTasks:
+async def task_list(args: ListTasks, backlog: Backlog, connection: Connection) -> Tasks | FullTasks:
     """List tasks with filters. To pick the next task, use project_board. Defaults to open tasks
     ordered by priority. See backlog://guide/tasks."""
     reach = await backlog.reach(
@@ -1212,7 +1199,7 @@ async def task_list(
 @registry.tool(
     title="Read a task", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.FILE_LINES]
 )
-async def task_get(args: TaskId, backlog: Backlog, connection: aiosqlite.Connection) -> TaskDetails:
+async def task_get(args: TaskId, backlog: Backlog, connection: Connection) -> TaskDetails:
     """Read a task with its direct links, comments and history.
 
     The body is only the description. Comments are chronological. Links use relation types
@@ -1228,9 +1215,7 @@ async def task_get(args: TaskId, backlog: Backlog, connection: aiosqlite.Connect
 @registry.tool(
     title="List assigned tasks", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.INBOX]
 )
-async def task_assigned(
-    args: AssignedTasks, backlog: Backlog, connection: aiosqlite.Connection
-) -> Tasks:
+async def task_assigned(args: AssignedTasks, backlog: Backlog, connection: Connection) -> Tasks:
     """Find assignments by literal prefix across all accessible projects and statuses.
 
     Null or omitted prefix selects the current principal. Use username@computer: for a
@@ -1254,7 +1239,7 @@ async def task_assigned(
 
 @registry.tool(title="Claim a task", icons=[Icons.LOCK])
 async def task_claim(
-    args: ClaimTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: ClaimTask, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> TaskOut:
     """Atomically replace assigned only when it equals expected (CAS).
     Both nullable arguments are required; null expected requires an unassigned task.
@@ -1294,7 +1279,7 @@ async def task_claim(
 
 @registry.tool(title="Link tasks", annotations=Hint.IDEMPOTENT, icons=[Icons.LINK])
 async def task_link(
-    args: LinkTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: LinkTask, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> LinkChange:
     """Add a typed relation and its inverse atomically, or update their reason.
 
@@ -1316,7 +1301,7 @@ async def task_link(
 
 @registry.tool(title="Unlink tasks", annotations=Hint.IDEMPOTENT, icons=[Icons.XMARK])
 async def task_unlink(
-    args: UnlinkTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: UnlinkTask, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> LinkChange:
     """Remove a relation and its inverse atomically, from either direction.
 
@@ -1337,7 +1322,7 @@ async def task_unlink(
 
 @registry.tool(title="Add a task comment", annotations=Hint.OPEN_WORLD, icons=[Icons.COMMENTS])
 async def task_comment_add(
-    args: AddComment, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: AddComment, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> CommentOut:
     """Record progress, findings, blockers, or verification as a separate Markdown comment.
 
@@ -1362,7 +1347,7 @@ async def task_comment_add(
     icons=[Icons.COMMENTS],
 )
 async def task_comment_list(
-    args: ListComments, backlog: Backlog, connection: aiosqlite.Connection
+    args: ListComments, backlog: Backlog, connection: Connection
 ) -> Comments:
     """Read comments and history in creation-time order, with id as a stable tie-breaker.
     Read backlog://guide/tasks for rules."""
@@ -1381,7 +1366,7 @@ async def task_comment_list(
 
 @registry.tool(title="Update a task", annotations=Hint.IDEMPOTENT, icons=[Icons.PEN])
 async def task_update(
-    args: UpdateTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: UpdateTask, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> TaskOut:
     """Edit task fields. A supplied body replaces the description; an empty string clears it.
 
@@ -1437,7 +1422,7 @@ async def task_update(
 
 @registry.tool(title="Move a task", annotations=Hint.IDEMPOTENT, icons=[Icons.ARROWS_ROTATE])
 async def task_move(
-    args: MoveTask, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: MoveTask, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> TaskOut:
     """Move a task to another project board and record the move in its history.
     Read backlog://guide/tasks for rules."""
@@ -1504,7 +1489,7 @@ async def confirm_cross_project_delete(
 
 @registry.tool(title="Delete a task", annotations=Hint.IDEMPOTENT, icons=[Icons.TRASH_CAN])
 async def task_delete(
-    args: TaskId, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: TaskId, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Deleted:
     """Delete a task. Marks its status as `deleted` without removing the record.
 
@@ -1534,7 +1519,7 @@ async def task_delete(
 
 @registry.tool(title="Save a memory entry", annotations=Hint.IDEMPOTENT, icons=[Icons.FLOPPY_DISK])
 async def memory_save(
-    args: SaveNote, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: SaveNote, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> NoteOut:
     """Record a lasting agreement, preference or invariant the user stated.
     If the project, audience or global scope is unclear, ask the user before saving.
@@ -1604,7 +1589,7 @@ async def memory_save(
 
 @registry.tool(title="Append to a memory entry", icons=[Icons.PLUS])
 async def memory_append(
-    args: AppendNote, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: AppendNote, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> NoteOut:
     """Add a new related fact to an entry. To correct or update existing content, use memory_save.
     See backlog://guide/memory."""
@@ -1633,7 +1618,7 @@ class MemorySharing(BaseModel):
 async def memory_sharing(
     args: MemorySharing,
     backlog: Backlog,
-    connection: aiosqlite.Connection,
+    connection: Connection,
     transaction: Transaction,
 ) -> NoteOut:
     """Set who can read an entry and whether it appears in all projects.
@@ -1671,7 +1656,7 @@ async def memory_get(args: ReadNote, backlog: Backlog) -> NoteOut:
     icons=[Icons.LAYER_GROUP],
 )
 async def memory_list(
-    args: ListNotes, backlog: Backlog, connection: aiosqlite.Connection
+    args: ListNotes, backlog: Backlog, connection: Connection
 ) -> Notes | FullNotes:
     """List memory entries. For initial context, use project=<full_name>.
     Keep the default compact result, then read relevant entries with memory_get.
@@ -1729,7 +1714,7 @@ async def memory_delete(
     args: NoteId,
     ex: Exchange,
     backlog: Backlog,
-    connection: aiosqlite.Connection,
+    connection: Connection,
     transaction: Transaction,
 ) -> Deleted:
     """Delete a memory entry permanently, only at the user's request. Entries within the
@@ -1765,7 +1750,7 @@ async def memory_delete(
 async def search(
     args: embeddings.Search,
     backlog: Backlog,
-    connection: aiosqlite.Connection,
+    connection: Connection,
     transaction: Transaction,
 ) -> embeddings.Matches:
     """Find tasks, comments, memory and projects by text or meaning.
@@ -1825,7 +1810,7 @@ async def current_project(args: Nothing, backlog: Backlog) -> dict[str, Any]:
 
 @registry.resource("backlog://projects", mime_type="application/json", icons=[Icons.FOLDER])
 async def all_projects(
-    args: Nothing, backlog: Backlog, connection: aiosqlite.Connection
+    args: Nothing, backlog: Backlog, connection: Connection
 ) -> list[dict[str, Any]]:
     """Every registered project of this computer."""
     found = await read_projects(connection, backlog.actor, computer=backlog.computer)
@@ -1839,7 +1824,7 @@ async def all_projects(
 
 @registry.resource("backlog://tasks", mime_type="application/json", icons=[Icons.LAYER_GROUP])
 async def open_tasks(
-    args: Nothing, backlog: Backlog, connection: aiosqlite.Connection
+    args: Nothing, backlog: Backlog, connection: Connection
 ) -> list[dict[str, Any]]:
     """Open tasks of the current project, most important first."""
     project = await backlog.resolve(None)
@@ -1856,9 +1841,7 @@ class TaskUri(BaseModel):
 @registry.resource(
     "backlog://tasks/{id}", name="task", mime_type="application/json", icons=[Icons.FILE_LINES]
 )
-async def one_task(
-    args: TaskUri, backlog: Backlog, connection: aiosqlite.Connection
-) -> dict[str, Any]:
+async def one_task(args: TaskUri, backlog: Backlog, connection: Connection) -> dict[str, Any]:
     """One task by id."""
     if not args.id.isdigit():
         return {"error": f"invalid task id {args.id!r}"}
@@ -1870,7 +1853,7 @@ async def one_task(
 
 @registry.resource("backlog://memory", mime_type="application/json", icons=[Icons.DATABASE])
 async def known_notes(
-    args: Nothing, backlog: Backlog, connection: aiosqlite.Connection
+    args: Nothing, backlog: Backlog, connection: Connection
 ) -> list[dict[str, Any]]:
     """Full memory entries in connection project scope: your personal and project-shared entries.
     For initial context, use memory_list(project=<full_name>) instead.
@@ -1883,9 +1866,7 @@ async def known_notes(
 @registry.resource(
     "backlog://memory/{id}", name="note", mime_type="application/json", icons=[Icons.FILE_LINES]
 )
-async def one_note(
-    args: TaskUri, backlog: Backlog, connection: aiosqlite.Connection
-) -> dict[str, Any]:
+async def one_note(args: TaskUri, backlog: Backlog, connection: Connection) -> dict[str, Any]:
     """One memory entry by id."""
     if not args.id.isdigit():
         return {"error": f"invalid note id {args.id!r}"}
@@ -1931,7 +1912,7 @@ class Standup(BaseModel):
 
 
 @registry.prompt(icons=[Icons.CLOCK_ROTATE_LEFT])
-async def standup(args: Standup, backlog: Backlog, connection: aiosqlite.Connection) -> str:
+async def standup(args: Standup, backlog: Backlog, connection: Connection) -> str:
     """Draft a standup update from what closed recently and what is still open."""
     reach = await backlog.reach(
         args.project,
@@ -1971,7 +1952,7 @@ class Groom(BaseModel):
 
 
 @registry.prompt(icons=[Icons.BROOM])
-async def groom(args: Groom, backlog: Backlog, connection: aiosqlite.Connection) -> str:
+async def groom(args: Groom, backlog: Backlog, connection: Connection) -> str:
     """Ask for a review of the open backlog: order, duplicates and missing detail."""
     project = await backlog.resolve(args.project)
     found = await read_tasks(
@@ -1995,9 +1976,7 @@ async def groom(args: Groom, backlog: Backlog, connection: aiosqlite.Connection)
 
 
 @registry.completions
-async def complete(
-    args: CompleteParams, backlog: Backlog, connection: aiosqlite.Connection
-) -> list[str]:
+async def complete(args: CompleteParams, backlog: Backlog, connection: Connection) -> list[str]:
     """Complete project names, tags, statuses, priorities, task ids and memory entry ids."""
     value = args.argument.value
     #: The task and the note templates both call their argument `id`; the URI tells them apart.
@@ -2039,7 +2018,7 @@ __all__ = ["INSTRUCTIONS", "VERSION", "UnknownProject", "bound", "registry", "us
 
 
 async def search_projects(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     query: str,
     *,
@@ -2063,7 +2042,7 @@ async def search_projects(
 
 
 async def board(
-    connection: aiosqlite.Connection, actor: Actor, project_id: int
+    connection: Connection, actor: Actor, project_id: int
 ) -> tuple[dict[str, int], BoardSection, BoardSection]:
     await require(connection, actor, project_id)
     row = await QUERIES.board_counts(connection, project_id=project_id)
@@ -2107,7 +2086,7 @@ async def board(
 
 
 async def assigned_tasks(
-    connection: aiosqlite.Connection, actor: Actor, prefix: str, *, limit: int = 50, offset: int = 0
+    connection: Connection, actor: Actor, prefix: str, *, limit: int = 50, offset: int = 0
 ) -> list[Task]:
     rows = QUERIES.assigned_tasks(
         connection,
@@ -2120,7 +2099,7 @@ async def assigned_tasks(
     return [to_task(row) async for row in rows]
 
 
-async def count_assigned(connection: aiosqlite.Connection, actor: Actor, prefix: str) -> int:
+async def count_assigned(connection: Connection, actor: Actor, prefix: str) -> int:
     row = await QUERIES.count_assigned(
         connection,
         prefix=prefix,
@@ -2132,7 +2111,7 @@ async def count_assigned(connection: aiosqlite.Connection, actor: Actor, prefix:
 
 
 async def claim_task(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     task_id: int,
     *,
@@ -2204,7 +2183,7 @@ async def claim_task(
 
 
 async def read_linked_tasks(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     task_id: int | None = None,
@@ -2216,7 +2195,7 @@ async def read_linked_tasks(
 
 
 async def notification_recipients(
-    connection: aiosqlite.Connection, actor: Actor, project_id: int
+    connection: Connection, actor: Actor, project_id: int
 ) -> list[str]:
     return [
         row["principal"]
@@ -2224,9 +2203,7 @@ async def notification_recipients(
     ]
 
 
-async def task_links(
-    connection: aiosqlite.Connection, actor: Actor, task_id: int
-) -> list[TaskLinkOut]:
+async def task_links(connection: Connection, actor: Actor, task_id: int) -> list[TaskLinkOut]:
     if await read_task(connection, actor, task_id) is None:
         raise LookupError(f"no task #{task_id}")
     rows = QUERIES.task_links(connection, task_id=task_id, principal=actor.principal)
@@ -2234,7 +2211,7 @@ async def task_links(
 
 
 async def link_task(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     task_id: int,
     kind: Relation,
@@ -2249,13 +2226,13 @@ async def link_task(
 
 
 async def unlink_task(
-    connection: aiosqlite.Connection, actor: Actor, task_id: int, kind: Relation, target_id: int
+    connection: Connection, actor: Actor, task_id: int, kind: Relation, target_id: int
 ) -> bool:
     return await _task_link(connection, actor, task_id, kind, target_id, reason=None, remove=True)
 
 
 async def _task_link(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     task_id: int,
     kind: Relation,
@@ -2321,13 +2298,13 @@ async def _task_link(
     return True
 
 
-async def read_task(connection: aiosqlite.Connection, actor: Actor, task_id: int) -> Task | None:
+async def read_task(connection: Connection, actor: Actor, task_id: int) -> Task | None:
     row = await QUERIES.task(connection, task_id=task_id, principal=actor.principal)
     return to_task(row) if row else None
 
 
 async def add_task(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     project_id: int,
@@ -2363,7 +2340,7 @@ async def add_task(
 
 
 async def update_task(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     task_id: int,
     *,
@@ -2418,23 +2395,19 @@ async def update_task(
     return await read_task(connection, actor, task_id)
 
 
-async def delete_task(connection: aiosqlite.Connection, actor: Actor, task_id: int) -> bool:
+async def delete_task(connection: Connection, actor: Actor, task_id: int) -> bool:
     task = await read_task(connection, actor, task_id)
     if task is None or task.status == Status.DELETED:
         return False
     return await update_task(connection, actor, task_id, status=Status.DELETED) is not None
 
 
-async def read_comment(
-    connection: aiosqlite.Connection, actor: Actor, comment_id: int
-) -> Comment | None:
+async def read_comment(connection: Connection, actor: Actor, comment_id: int) -> Comment | None:
     row = await QUERIES.comment(connection, comment_id=comment_id, principal=actor.principal)
     return Comment(**dict(row)) if row else None
 
 
-async def add_comment(
-    connection: aiosqlite.Connection, actor: Actor, task_id: int, body: str
-) -> Comment:
+async def add_comment(connection: Connection, actor: Actor, task_id: int, body: str) -> Comment:
     if not body.strip():
         raise ValueError("a comment must not be empty")
 
@@ -2456,7 +2429,7 @@ async def add_comment(
     return saved
 
 
-async def count_comments(connection: aiosqlite.Connection, actor: Actor, task_id: int) -> int:
+async def count_comments(connection: Connection, actor: Actor, task_id: int) -> int:
     if await read_task(connection, actor, task_id) is None:
         return 0
     row = await QUERIES.count_comments(connection, task_id=task_id)
@@ -2464,7 +2437,7 @@ async def count_comments(connection: aiosqlite.Connection, actor: Actor, task_id
 
 
 async def read_comments(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     task_id: int | None = None,
@@ -2497,7 +2470,7 @@ async def read_comments(
 
 
 def filters(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     project_id: int | None,
@@ -2517,7 +2490,7 @@ def filters(
 
 
 async def read_tasks(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     project_id: int | None = None,
@@ -2545,7 +2518,7 @@ async def read_tasks(
 
 
 async def count_tasks(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     project_id: int | None = None,
@@ -2568,7 +2541,7 @@ async def count_tasks(
 
 
 async def search_tasks(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     query: str,
     *,
@@ -2602,7 +2575,7 @@ async def search_tasks(
 
 
 async def read_tags(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     project_id: int | None = None,
@@ -2625,7 +2598,7 @@ async def read_tags(
 
 
 async def group(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     column: str,
     *,
@@ -2647,13 +2620,13 @@ async def group(
     return {str(row["key"]): int(row["found"]) async for row in rows}
 
 
-async def read_note(connection: aiosqlite.Connection, actor: Actor, note_id: int) -> Note | None:
+async def read_note(connection: Connection, actor: Actor, note_id: int) -> Note | None:
     row = await QUERIES.note(connection, note_id=note_id, principal=actor.principal)
     return to_note(row) if row else None
 
 
 async def note_by_title(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     title: str,
     *,
@@ -2673,7 +2646,7 @@ async def note_by_title(
 
 
 async def add_note(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     project_id: int,
@@ -2708,7 +2681,7 @@ async def add_note(
 
 
 async def update_note(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     note_id: int,
     *,
@@ -2754,9 +2727,7 @@ async def update_note(
     return await read_note(connection, actor, note_id)
 
 
-async def append_note(
-    connection: aiosqlite.Connection, actor: Actor, note_id: int, text: str
-) -> Note | None:
+async def append_note(connection: Connection, actor: Actor, note_id: int, text: str) -> Note | None:
     """Add a paragraph at the end of a note.
 
     One statement writes the whole body, so the FTS triggers see the final text once. The
@@ -2780,7 +2751,7 @@ async def append_note(
     return await read_note(connection, actor, note_id)
 
 
-async def delete_note(connection: aiosqlite.Connection, actor: Actor, note_id: int) -> bool:
+async def delete_note(connection: Connection, actor: Actor, note_id: int) -> bool:
     existing = await read_note(connection, actor, note_id)
     if existing is None:
         return False
@@ -2791,7 +2762,7 @@ async def delete_note(connection: aiosqlite.Connection, actor: Actor, note_id: i
 
 
 def note_filters(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     project_id: int | None,
@@ -2809,7 +2780,7 @@ def note_filters(
 
 
 async def read_notes(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     project_id: int | None = None,
@@ -2827,7 +2798,7 @@ async def read_notes(
 
 
 async def count_notes(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     *,
     project_id: int | None = None,
@@ -2843,7 +2814,7 @@ async def count_notes(
 
 
 async def search_notes(
-    connection: aiosqlite.Connection,
+    connection: Connection,
     actor: Actor,
     query: str,
     *,

@@ -554,7 +554,7 @@ class Serve(Command):
         from .server import ACTIVE_REGISTRY, persistent_registry
 
         backlog = self.backlog
-        log.info("serving %s on stdio, database %s", registry.info.name, backlog.database.path)
+        log.info("serving %s on stdio, database %s", registry.info.name, backlog.database.location)
 
         configured, storage = persistent_registry(backlog)
         token = ACTIVE_REGISTRY.set(configured)

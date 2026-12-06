@@ -12,7 +12,6 @@ from aiohttp_tiny_mcp.testing import pick
 
 from backlog_mcp.backlog import Backlog
 from backlog_mcp.httpd import STORAGE, application
-from backlog_mcp.protocol_storage import ProtocolHub, ProtocolSessions, ProtocolStorage
 
 
 async def test_http_opens_one_connection(backlog: Backlog) -> None:
@@ -34,9 +33,7 @@ async def test_http_opens_one_connection(backlog: Backlog) -> None:
 
 
 async def test_protocol_writes_wait_for_application_rollback(backlog: Backlog) -> None:
-    storage = ProtocolStorage(backlog)
-    sessions = ProtocolSessions(storage)
-    hub = ProtocolHub(storage)
+    storage, hub, sessions = backlog.database.protocol(backlog.open)
     connection = await storage.open()
     pending = []
     try:

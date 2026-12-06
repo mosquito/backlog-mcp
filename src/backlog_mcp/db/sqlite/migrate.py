@@ -16,7 +16,7 @@ from .transaction import Transaction
 
 # Migration setup and bookkeeping are inline SQL exceptions: the migrator must not
 # depend on application queries.sql. Application queries belong in queries.sql;
-# application schema changes belong in migrations/*.sql.
+# application schema changes belong in migrations/*.sql of this engine.
 MIGRATIONS = Path(__file__).with_name("migrations")
 APPLICATION_ID = 1112296275
 log = logging.getLogger(__name__)

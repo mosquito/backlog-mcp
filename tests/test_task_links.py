@@ -11,6 +11,7 @@ from backlog_mcp import backlog as scope
 from backlog_mcp import server
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.db import IntegrityError
 from backlog_mcp.models import RELATIONS, Relation, Status, relation
 
 
@@ -141,7 +142,7 @@ async def test_failed_second_insert_rolls_back_pair_and_timestamps(backlog: Back
         "CREATE TRIGGER fail_reverse BEFORE INSERT ON task_links "
         "WHEN new.relation = 'blocks' BEGIN SELECT RAISE(ABORT, 'reverse failed'); END"
     )
-    with pytest.raises(sqlite3.IntegrityError, match="reverse failed"):
+    with pytest.raises(IntegrityError, match="reverse failed"):
         await mutate(
             operations.link_task(await store.open(), store.actor, a, Relation.DEPENDS_ON, b),
             store.transaction,

@@ -5,7 +5,7 @@ from typing import Any
 
 import aiosqlite
 
-from backlog_mcp.transaction import Transaction
+from backlog_mcp.db import Transaction
 
 
 async def mutate[T](operation: Awaitable[T], transaction: Transaction) -> T:

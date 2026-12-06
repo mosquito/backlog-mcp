@@ -15,7 +15,6 @@ from threading import Lock
 from typing import TYPE_CHECKING, Annotated, Literal, Self
 from weakref import WeakKeyDictionary
 
-import aiosqlite
 import numpy as np
 from aiohttp_tiny_mcp import Extension
 from aiohttp_tiny_mcp.protocol.core import Failure, FailureKind, Rejected
@@ -25,11 +24,9 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from . import backlog as scope
 from .backlog import Backlog
-from .database import Database
+from .db import QUERIES, Connection, Database, SearchSyntaxError, Transaction, data_version
 from .models import Actor, CommentOut, NoteOut, ProjectOut, Status, TaskOut
-from .queries import QUERIES
 from .records import Comment, Note, Project, Task
-from .transaction import Transaction
 
 if TYPE_CHECKING:
     from model2vec import StaticModel
@@ -355,7 +352,7 @@ def build_indexes(previous: Indexes | None, changes: list[Change], *, replace: b
 
 
 async def snapshot(
-    backlog: Backlog, connection: aiosqlite.Connection
+    backlog: Backlog, connection: Connection
 ) -> tuple[list[Task], list[Note], list[Comment], list[Project]]:
     from . import server
 
@@ -374,7 +371,7 @@ class IndexState:
 
 @dataclass
 class Indexer:
-    connection: aiosqlite.Connection
+    connection: Connection
     transaction: Transaction
     pending: deque[Change | None] = field(default_factory=deque)
     states: dict[str, IndexState] = field(default_factory=dict)
@@ -484,17 +481,7 @@ async def stop(database: Database) -> None:
             await indexer.worker
 
 
-async def data_version(connection: aiosqlite.Connection) -> int:
-    # Cache invalidation is an inline PRAGMA exception; data queries belong in queries.sql.
-    async with connection.execute("PRAGMA data_version") as cursor:
-        row = await cursor.fetchone()
-    assert row is not None
-    return int(row[0])
-
-
-async def indexes(
-    backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
-) -> Indexes:
+async def indexes(backlog: Backlog, connection: Connection, transaction: Transaction) -> Indexes:
     """Wait for the first index only; later searches use the last completed snapshot."""
     indexer = indexers.setdefault(backlog.database, Indexer(connection, transaction))
     state = indexer.states.setdefault(backlog.principal, IndexState(backlog))
@@ -566,7 +553,7 @@ def split_query(query: str) -> tuple[str | None, str | None]:
 
 
 async def search(
-    args: Search, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: Search, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Matches:
     """Preserve exact text matches before fusing only semantic formulations."""
     modes = [split_query(text.strip()) for text in args.query]
@@ -617,7 +604,7 @@ def merge_matches(results: list[Matches], limit: int) -> Matches:
 
 
 async def search_mode(
-    args: Search, backlog: Backlog, connection: aiosqlite.Connection, transaction: Transaction
+    args: Search, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Matches:
     """Choose text or vector search, then fetch accessible records."""
     from . import server
@@ -700,10 +687,8 @@ async def search_mode(
                 if "projects" in args.kinds
                 else []
             )
-        except aiosqlite.OperationalError as error:
-            if any(token in str(error) for token in ("fts5:", "unterminated", "no such column")):
-                raise ValueError(f"Invalid FTS5 expression: {error}") from error
-            raise
+        except SearchSyntaxError as error:
+            raise ValueError(f"Invalid FTS5 expression: {error}") from error
         exact_tasks = [TaskHit(**asdict(item), match="fts") for item in lexical_tasks]
         exact_notes = [NoteHit(**asdict(item), match="fts") for item in lexical_notes]
         exact_comments = [CommentHit(**asdict(item), match="fts") for item in lexical_comments]

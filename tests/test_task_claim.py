@@ -1,5 +1,4 @@
 import asyncio
-import sqlite3
 from typing import Any
 
 import pytest
@@ -12,6 +11,7 @@ from backlog_mcp import backlog as scope
 from backlog_mcp import server
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.db import IntegrityError
 from backlog_mcp.models import Status
 from backlog_mcp.names import principal_label
 from backlog_mcp.records import AssignmentConflict
@@ -300,7 +300,7 @@ async def test_history_failure_rolls_back_assignment(backlog: Backlog) -> None:
         "CREATE TRIGGER fail_claim BEFORE INSERT ON task_comments "
         "BEGIN SELECT RAISE(ABORT, 'history failed'); END"
     )
-    with pytest.raises(sqlite3.IntegrityError, match="history failed"):
+    with pytest.raises(IntegrityError, match="history failed"):
         await mutate(
             operations.claim_task(
                 await store.open(), store.actor, task, expected=None, assigned=assignment(store)
@@ -414,7 +414,7 @@ async def test_notifications_only_follow_committed_changes(
 
 
 async def test_assignment_prefixes_access_and_index(backlog: Backlog) -> None:
-    from backlog_mcp.queries import QUERIES
+    from backlog_mcp.db.sqlite import QUERIES
     from backlog_mcp.records import assignment_pattern
 
     store = backlog

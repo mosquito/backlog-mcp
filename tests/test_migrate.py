@@ -9,9 +9,9 @@ import aiosqlite
 import pytest
 from helpers import rows
 
-from backlog_mcp import migrate as migration
 from backlog_mcp.backlog import Backlog
-from backlog_mcp.migrate import APPLICATION_ID, MIGRATIONS, migrate
+from backlog_mcp.db.sqlite import migrate as migration
+from backlog_mcp.db.sqlite.migrate import APPLICATION_ID, MIGRATIONS, migrate
 
 
 async def test_fresh_schema_and_repeat() -> None:
@@ -214,7 +214,7 @@ async def test_candidates_are_collected_on_a_worker_thread(
 
 
 async def test_migration_logs_include_commit_and_no_work(caplog: pytest.LogCaptureFixture) -> None:
-    caplog.set_level(logging.INFO, logger="backlog_mcp.migrate")
+    caplog.set_level(logging.INFO, logger="backlog_mcp.db.sqlite.migrate")
     async with aiosqlite.connect(":memory:") as connection:
         await migrate(connection)
         assert "4 migrations needed" in caplog.messages
@@ -231,7 +231,7 @@ async def test_migration_logs_include_commit_and_no_work(caplog: pytest.LogCaptu
 async def test_failed_batch_never_logs_applied_migrations(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    caplog.set_level(logging.INFO, logger="backlog_mcp.migrate")
+    caplog.set_level(logging.INFO, logger="backlog_mcp.db.sqlite.migrate")
     (tmp_path / "0001-initial.sql").write_bytes((MIGRATIONS / "0001-initial.sql").read_bytes())
     (tmp_path / "0002-failure.sql").write_text("INSERT INTO missing VALUES (1);")
     async with aiosqlite.connect(":memory:") as connection:

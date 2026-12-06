@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from .backlog import Backlog, UnknownProject
 from .cli import CLI, build, main, server_main
-from .database import Database
+from .db import Database
 from .models import Priority, Status
 from .server import VERSION, registry, use
 

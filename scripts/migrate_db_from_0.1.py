@@ -25,7 +25,7 @@ from typing import Any
 import aiosqlite
 
 from backlog_mcp.auth import user_identity
-from backlog_mcp.migrate import migrate as migrate_schema
+from backlog_mcp.db.sqlite.migrate import migrate as migrate_schema
 from backlog_mcp.names import owner_name
 
 HEADING = re.compile(r"# UPDATE: (\d{4}-\d{2}-\d{2}(?:T| )\d{2}:\d{2}:\d{2}Z?)$")

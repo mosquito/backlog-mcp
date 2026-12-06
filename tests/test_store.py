@@ -1,6 +1,5 @@
 """The SQLite layer: projects, tasks, notes and the full-text index behind them."""
 
-import sqlite3
 from collections.abc import AsyncIterator
 from pathlib import Path
 
@@ -10,6 +9,7 @@ from helpers import mutate
 from backlog_mcp import backlog as scope
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.db import IntegrityError
 from backlog_mcp.models import Priority, Status
 from backlog_mcp.records import (
     NOTE_LIMIT,
@@ -423,7 +423,7 @@ async def test_notes_are_saved_by_title_appended_and_deleted(store: Backlog) -> 
         is None
     )
     #: One note per title per project, so "save" always has one target.
-    with pytest.raises(sqlite3.IntegrityError):
+    with pytest.raises(IntegrityError):
         await mutate(
             operations.add_note(
                 await store.open(), store.actor, project_id=project.id, title="dev vm"

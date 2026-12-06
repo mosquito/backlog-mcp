@@ -8,8 +8,7 @@ from dataclasses import dataclass, field
 from enum import Enum
 from typing import Literal
 
-import aiosqlite
-
+from .db import Row
 from .models import PRIORITIES, Actor, Priority, Status
 from .names import project_name
 
@@ -156,7 +155,7 @@ class Note:
     updated_by: Actor | None = None
 
 
-def to_project(row: aiosqlite.Row) -> Project:
+def to_project(row: Row) -> Project:
     keys = row.keys()
     return Project(
         id=row["id"],
@@ -175,7 +174,7 @@ def to_project(row: aiosqlite.Row) -> Project:
     )
 
 
-def to_task(row: aiosqlite.Row) -> Task:
+def to_task(row: Row) -> Task:
     keys = row.keys()
     return Task(
         id=row["id"],
@@ -196,7 +195,7 @@ def to_task(row: aiosqlite.Row) -> Task:
     )
 
 
-def to_note(row: aiosqlite.Row) -> Note:
+def to_note(row: Row) -> Note:
     keys = row.keys()
     return Note(
         id=row["id"],
