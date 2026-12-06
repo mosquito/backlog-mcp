@@ -149,3 +149,30 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- $name := default (include "backlog-mcp.fullname" .) .Values.persistence.existingClaim -}}
 {{- include "backlog-mcp.dnsSubdomain" (list $name "persistence.existingClaim") -}}
 {{- end }}
+
+{{/* True when a Secret gives a PostgreSQL URL; otherwise the server uses SQLite on /data. */}}
+{{- define "backlog-mcp.postgres" -}}
+{{- if .Values.database.existingSecret -}}true{{- end -}}
+{{- end }}
+
+{{/* The key containing the PostgreSQL URL. */}}
+{{- define "backlog-mcp.databaseSecretKey" -}}
+{{- $key := required "database.existingSecretKey is required" .Values.database.existingSecretKey -}}
+{{- if or (gt (len $key) 253) (not (regexMatch "^[A-Za-z0-9._-]+$" $key)) -}}
+{{- fail "database.existingSecretKey must be a valid Kubernetes Secret data key" -}}
+{{- end -}}
+{{- $key -}}
+{{- end }}
+
+{{/* SQLite allows one writing server: refuse more replicas and rolling updates with it. */}}
+{{- define "backlog-mcp.validateReplicas" -}}
+{{- $replicas := include "backlog-mcp.intRange" (list .Values.replicaCount "replicaCount" 1 1000) | int -}}
+{{- if not (include "backlog-mcp.postgres" .) -}}
+{{- if gt $replicas 1 -}}
+{{- fail "replicaCount above 1 needs PostgreSQL: set database.existingSecret" -}}
+{{- end -}}
+{{- if ne .Values.strategy.type "Recreate" -}}
+{{- fail "strategy.type RollingUpdate needs PostgreSQL: set database.existingSecret" -}}
+{{- end -}}
+{{- end -}}
+{{- end }}

@@ -20,4 +20,9 @@
 3. Ingress is enabled. Configure TLS in ingress.tls; the application only serves HTTP behind the ingress.
 {{- end }}
 
-The server uses one SQLite database. Keep replicaCount at 1 and strategy.type at Recreate.
+{{- if include "backlog-mcp.postgres" . }}
+The servers use the PostgreSQL database from the Secret {{ .Values.database.existingSecret }}. Replicas: {{ .Values.replicaCount }}.
+{{- else }}
+The server uses one SQLite database. Keep replicaCount at 1 and strategy.type at Recreate,
+or set database.existingSecret to use PostgreSQL.
+{{- end }}

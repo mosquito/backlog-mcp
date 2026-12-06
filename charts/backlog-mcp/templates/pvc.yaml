@@ -1,6 +1,6 @@
 {{- include "backlog-mcp.requireBool" (list .Values.persistence.enabled "persistence.enabled") -}}
 {{- include "backlog-mcp.requireBool" (list .Values.persistence.retain "persistence.retain") -}}
-{{- if and .Values.persistence.enabled (not .Values.persistence.existingClaim) }}
+{{- if and .Values.persistence.enabled (not .Values.persistence.existingClaim) (not (include "backlog-mcp.postgres" .)) }}
 {{- $annotations := deepCopy .Values.persistence.annotations }}
 {{- if .Values.persistence.retain }}
 {{- $_ := set $annotations "helm.sh/resource-policy" "keep" }}
