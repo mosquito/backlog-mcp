@@ -340,16 +340,26 @@ class Backlog:
         description: str | None = None,
         archived: bool | None = None,
         preferred_language: str | None | Unset = Unset.VALUE,
-        group: str | None = None,
+        owner: str | None = None,
     ) -> Project:
         """Register a project, or update the one named. Defaults to the working directory.
 
-        With `group`, a new project is created in the group, and an existing one moves into it.
+        With `owner`, a new project belongs to that owner, and an existing one moves to it.
+        The owner is the actor or a group that the actor owns.
         """
         from .embeddings import enqueue
 
-        if group is not None:
-            group = user_identity(group)
+        if owner is not None:
+            owner = user_identity(owner)
+        owner_kind = (
+            await QUERIES.principal_kind(connection, identity=owner) if owner is not None else None
+        )
+        # Check the owner before a new project is written.
+        if owner is not None and owner_kind is None:
+            raise LookupError(f"no user or group {owner!r}")
+        if owner_kind == "user" and owner != self.actor.principal:
+            raise PermissionError("a project moves only to you or to a group that you own")
+        group = owner if owner_kind == "group" else None
 
         match reference, root:
             case None | "", None:
@@ -386,8 +396,8 @@ class Backlog:
             case str() as named, None:
                 project = await self.lookup(named)
         async with transaction:
-            if group is not None:
-                await move_project(connection, self.actor, project.id, group)
+            if owner is not None:
+                await move_project(connection, self.actor, project.id, owner)
             updated = await update_project(
                 connection,
                 self.actor,
@@ -522,27 +532,57 @@ async def groups(connection: Connection, actor: Actor) -> list[dict[str, Any]]:
     return found
 
 
-async def move_project(connection: Connection, actor: Actor, project_id: int, group: str) -> None:
-    """Give a project to a group. The actor must own the project and the group.
+async def move_project(connection: Connection, actor: Actor, project_id: int, owner: str) -> None:
+    """Give a project to a new owner: a group that the actor owns, or the actor.
 
-    The direct owners lose their direct membership; the group gives the owner role now.
+    The actor must own the project. The direct owners lose their direct membership. A group
+    gives the owner role to its owners; a user owner gets a direct owner membership.
     Other members, roots, tasks, notes, comments and links stay.
     """
     await require(connection, actor, project_id, role="owner")
-    await require_group(connection, actor, group, role="owner")
+    kind = await QUERIES.principal_kind(connection, identity=owner)
+    if kind == "group":
+        await require_group(connection, actor, owner, role="owner")
+    elif kind is None:
+        raise LookupError(f"no user or group {owner!r}")
+    elif owner != actor.principal:
+        raise PermissionError("a project moves only to you or to a group that you own")
     row = await QUERIES.project(connection, project_id=project_id, principal=actor.principal)
     assert row is not None, "the actor has access to the project"
-    if row["owner"] == group:
+    if row["owner"] == owner:
         return
+    taken = f"{owner!r} already has a project {row['slug']!r}"
     if row["slug"] in {
-        item["slug"] async for item in QUERIES.owned_slugs(connection, principal=group)
+        item["slug"] async for item in QUERIES.owned_slugs(connection, principal=owner)
     }:
-        raise ValueError(f"group {group!r} already has a project {row['slug']!r}")
+        raise ValueError(taken)
     try:
-        await QUERIES.move_project(connection, project_id=project_id, owner=group, now=time.time())
+        await QUERIES.move_project(connection, project_id=project_id, owner=owner, now=time.time())
     except IntegrityError as error:
-        raise ValueError(f"group {group!r} already has a project {row['slug']!r}") from error
+        raise ValueError(taken) from error
     await QUERIES.delete_owner_members(connection, project_id=project_id)
+    if kind == "user":
+        await QUERIES.save_member(connection, project_id=project_id, principal=owner, role="owner")
+
+
+async def delete_group(connection: Connection, actor: Actor, group: str) -> None:
+    """Delete a group. Only its owner can do it, as its single member.
+
+    A group that owns projects stays; the error names the projects to move out first.
+    The accesses of the group to other projects go with it.
+    """
+    await require_group(connection, actor, group, role="owner")
+    members = [row async for row in QUERIES.group_members(connection, group_identity=group)]
+    if len(members) > 1:
+        raise ValueError(
+            f"group {group!r} has {len(members) - 1} other member(s); remove them first"
+        )
+    owned = [row["slug"] async for row in QUERIES.owned_slugs(connection, principal=group)]
+    if owned:
+        names = ", ".join(project_name(group, slug) for slug in sorted(owned))
+        raise ValueError(f"group {group!r} owns projects; move them out first: {names}")
+    await QUERIES.delete_principal_members(connection, principal=group)
+    await QUERIES.delete_group(connection, identity=group)
 
 
 async def keep_an_owner(connection: Connection, group: str) -> None:

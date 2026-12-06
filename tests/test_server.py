@@ -66,6 +66,7 @@ async def test_catalogue(client: BaseClient) -> None:
         "group_create",
         "group_member_save",
         "group_member_remove",
+        "group_delete",
         "project_list",
         "project_save",
         "project_delete",

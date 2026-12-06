@@ -37,7 +37,7 @@ export async function createProject({ call, navigate, principal }) {
         name: name.value.trim(),
         description: description.value,
         preferred_language: language.value.trim() || null,
-        ...(owner.value !== you ? { group: owner.value } : {}),
+        ...(owner.value !== you ? { owner: owner.value } : {}),
       });
     },
   });

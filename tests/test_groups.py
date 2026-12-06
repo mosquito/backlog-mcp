@@ -278,8 +278,8 @@ async def test_group_owned_projects_over_mcp(backlog: Backlog) -> None:
         await call(alice, "group_member_save", group="team", principal="bob", role="editor")
         await call(alice, "group_member_save", group="team", principal="carol", role="reader")
         # Only a group owner creates a project in the group.
-        assert "owner" in await refused(bob, "project_save", root="", name="Nope", group="team")
-        created = await call(alice, "project_save", root="", name="Board", group="team")
+        assert "owner" in await refused(bob, "project_save", root="", name="Nope", owner="team")
+        created = await call(alice, "project_save", root="", name="Board", owner="team")
         assert created["full_name"] == "team/board"
         # Group roles apply: bob edits, carol reads.
         await call(bob, "task_add", project="team/board", title="From bob")
@@ -293,9 +293,9 @@ async def test_group_owned_projects_over_mcp(backlog: Backlog) -> None:
         )
         # bob does not see the private project, so he cannot move it.
         assert "no project" in await refused(
-            bob, "project_save", project=mine["full_name"], group="team"
+            bob, "project_save", project=mine["full_name"], owner="team"
         )
-        moved = await call(alice, "project_save", project=mine["full_name"], group="team")
+        moved = await call(alice, "project_save", project=mine["full_name"], owner="team")
         assert (moved["id"], moved["full_name"]) == (mine["id"], "team/mine")
         assert (await call(bob, "task_get", id=task["id"]))["project"] == "team/mine"
         assert (await call(bob, "memory_get", id=note["id"]))["title"] == "Kept"
@@ -307,9 +307,43 @@ async def test_group_owned_projects_over_mcp(backlog: Backlog) -> None:
         assert members["items"] == []
         # bob owns his project but only edits in the group: the move is refused.
         own = await call(bob, "project_save", root="", name="Bobs")
-        assert "owner" in await refused(bob, "project_save", project=own["full_name"], group="team")
+        assert "owner" in await refused(bob, "project_save", project=own["full_name"], owner="team")
         # A slug that the group already has is refused.
         await call(alice, "project_save", root="", name="Board")
         assert "already has" in await refused(
-            alice, "project_save", project="alice/board", group="team"
+            alice, "project_save", project="alice/board", owner="team"
         )
+
+
+async def test_group_deletion_over_mcp(backlog: Backlog) -> None:
+    app = httpd.application(backlog, basic=["alice:password", "bob:password"])
+    async with (
+        TestServer(app) as server,
+        account(server, "alice") as alice,
+        account(server, "bob") as bob,
+    ):
+        await call(alice, "group_create", name="team")
+        await call(alice, "group_member_save", group="team", principal="bob", role="owner")
+        board = await call(alice, "project_save", root="", name="Board", owner="team")
+        other = await call(alice, "project_save", root="", name="Other")
+        await call(alice, "project_share", project=other["full_name"], principal="team")
+        # Another member blocks the delete, even another owner.
+        assert "other member" in await refused(alice, "group_delete", group="team")
+        await call(bob, "group_member_remove", group="team", principal="bob")
+        # A project of the group blocks the delete; the error names it.
+        assert "team/board" in await refused(alice, "group_delete", group="team")
+        # Move the project out of the group to alice; another user is refused for now.
+        assert "only to you" in await refused(
+            alice, "project_save", project="team/board", owner="bob"
+        )
+        moved = await call(alice, "project_save", project="team/board", owner="alice")
+        assert (moved["id"], moved["full_name"]) == (board["id"], "alice/board")
+        members = await call(alice, "project_members", project="alice/board")
+        assert [(m["handle"], m["role"]) for m in members["items"]] == [("alice", "owner")]
+        # Only an owner deletes; a stranger does not see the group.
+        assert "no group" in await refused(bob, "group_delete", group="team")
+        left = await call(alice, "group_delete", group="team")
+        assert left["items"] == []
+        # The share of the deleted group is gone; the name is free again.
+        assert (await call(alice, "project_members", project=other["full_name"]))["groups"] == []
+        await call(bob, "group_create", name="team")

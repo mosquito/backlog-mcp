@@ -1966,3 +1966,5 @@ main {
 .project-settings h3 { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
 .group-panel .member-row strong { flex: 0 1 auto; }
 .groups-page .projects .project p { overflow-wrap: anywhere; }
+.group-deletion { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--line); }
+.group-deletion p { margin: 0; }

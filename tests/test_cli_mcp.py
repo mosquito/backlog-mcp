@@ -411,7 +411,7 @@ async def test_groups_and_project_sharing_from_the_cli(
 
 async def test_group_projects_from_the_cli(remote: RemoteRunner, backlog: Backlog) -> None:
     assert (await remote("groups", "create", "team"))[0] == 0
-    code, output = await remote("init", "Team board", "--group", "team")
+    code, output = await remote("init", "Team board", "--owner", "team")
     assert code == 0 and "team/team-board" in output, output
     project = await mutate(
         scope.add_project(
@@ -424,4 +424,26 @@ async def test_group_projects_from_the_cli(remote: RemoteRunner, backlog: Backlo
     moved = await scope.read_project(await backlog.open(), backlog.actor, project.id)
     assert moved is not None and moved.full_name == "team/solo"
     code, output = await remote("pr", "pv", "team/solo", "nobody")
-    assert code == 1 and "no group" in output
+    assert code == 1 and "no user or group" in output
+
+
+async def test_group_deletion_from_the_cli(
+    remote: RemoteRunner, backlog: Backlog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert (await remote("groups", "create", "team"))[0] == 0
+    # Without --yes, the command asks; a "no" keeps the group.
+    monkeypatch.setattr(cli.Confirm, "ask", lambda *args, **kwargs: False)
+    code, output = await remote("groups", "delete", "team")
+    assert code == 1 and "nothing deleted" in output
+    assert "team" in (await remote("groups"))[1]
+    monkeypatch.setattr(cli.Confirm, "ask", lambda *args, **kwargs: True)
+    code, output = await remote("gr", "gd", "team")
+    assert code == 0 and "deleted group 'team'" in output, output
+    assert (await remote("groups", "create", "team"))[0] == 0
+    # --yes deletes without a question; a group with a project is refused.
+    monkeypatch.setattr(cli.Confirm, "ask", lambda *args, **kwargs: pytest.fail("asked"))
+    assert (await remote("init", "Team board", "--owner", "team"))[0] == 0
+    code, output = await remote("groups", "delete", "team", "--yes")
+    assert code == 1 and "team/team-board" in output
+    assert (await remote("projects", "move", "team/team-board", "tester"))[0] == 0
+    assert (await remote("groups", "delete", "team", "-y"))[0] == 0

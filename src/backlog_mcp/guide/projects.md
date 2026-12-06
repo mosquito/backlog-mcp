@@ -22,10 +22,12 @@ group_member_save and group_member_remove; any member may remove themselves.
 A group keeps at least one owner. Group and user names share one namespace, and a
 group name cannot sign in.
 
-A group can own projects, named group/slug. project_save(root, name, group=<group>)
-creates a project in a group that you own; project_save(project, group=<group>) moves
-a project that you own into a group that you own. Ids, tasks, memory, comments, links
-and roots stay; the old full name stops resolving, so update ?project= and --project.
-Group owners own group projects; group editors and readers have those roles.
+A group can own projects, named group/slug. project_save(root, name, owner=<group>)
+creates a project in a group that you own. project_save(project, owner=<group or you>)
+moves a project that you own to a group that you own, or to you. Ids, tasks, memory,
+comments, links and roots stay; the old full name stops resolving, so update ?project=
+and --project. Group owners own group projects; group editors and readers have those roles.
+group_delete removes a group when its owner is its only member and it owns no projects;
+its accesses to other projects go with it.
 Shared memory does not bypass membership. Archive to retain history.
 Project deletion is irreversible and requires user confirmation.

@@ -122,6 +122,7 @@ function groupPanel(group, me, actions, show) {
     ),
     ...rows,
     owner ? null : el("p", { class: "muted" }, "Only group owners manage members."),
+    owner ? deletion(group, actions) : null,
   );
 }
 
@@ -131,6 +132,39 @@ function summary(list) {
   const shown = names.slice(0, 5).join(", ");
   const more = names.length > 5 ? ` and ${names.length - 5} more` : "";
   return `${members(names.length)}: ${shown}${more}`;
+}
+
+/** Delete a group: allowed for its owner when nobody else is in it and it owns no projects. */
+function deletion(group, { call, navigate }) {
+  const alone = group.members.length === 1;
+  const remove = button(
+    "Delete group",
+    () =>
+      modal({
+        title: "Delete group",
+        description: `Delete ${group.name}? Projects shared with the group lose this access. This cannot be undone.`,
+        action: "Delete group",
+        danger: true,
+        onSubmit: async () => {
+          await call("group_delete", { group: group.name });
+          navigate(groupsRoute());
+        },
+      }),
+    "destructive",
+  );
+  remove.disabled = !alone;
+  return el(
+    "div",
+    { class: "group-deletion" },
+    remove,
+    el(
+      "p",
+      { class: "muted" },
+      alone
+        ? "Move the projects of the group out of it before you delete it."
+        : "Remove the other members before you delete the group.",
+    ),
+  );
 }
 
 export async function groupsPage(target, actions) {

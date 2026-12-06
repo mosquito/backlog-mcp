@@ -799,8 +799,8 @@ class Init(Command):
     existing: str = argclass.Argument(
         default="", help="Bind this checkout to an existing project slug"
     )
-    group: str = argclass.Argument(
-        default="", help="Create the new project in this group; you must own the group"
+    owner: str = argclass.Argument(
+        default="", help="Give the new project to this group; you must own the group"
     )
 
     def registration(self, computer: str, root: Path, projects: list[ProjectOut]) -> Registration:
@@ -817,14 +817,14 @@ class Init(Command):
                     f"project already exists; use `backlog init --existing {matches[0].full_name}` "
                     "to bind this directory, or choose a different name"
                 )
-            return Registration(name=name, description=self.details, group=self.group or None)
+            return Registration(name=name, description=self.details, owner=self.owner or None)
         return super().registration(computer, root, projects)
 
     async def __call__(self) -> int:
         if self.project_name and self.existing:
             raise ToolError("choose a new project name or --existing, not both")
-        if self.group and not self.project_name:
-            raise ToolError("--group needs a new project name")
+        if self.owner and not self.project_name:
+            raise ToolError("--owner needs a new project name")
         if self.project_name and not self.project_name.strip():
             raise ToolError("project name must not be empty")
         if self.existing:
@@ -927,15 +927,15 @@ def members_table(members: Members) -> Table:
 
 
 class ProjectMove(Command):
-    """Move a project into a group. You must own the project and the group."""
+    """Give a project to a group that you own, or to you. You must own the project."""
 
     target: str = argclass.Argument("target", help="Project slug, or a path inside it")
-    group: str = argclass.Argument("group", help="Group name")
+    owner: str = argclass.Argument("owner", help="A group name, or your username")
 
     async def __call__(self) -> int:
         old = self.target
         project = await self.connection.call(
-            ProjectOut, "project_save", project=self.target, group=self.group
+            ProjectOut, "project_save", project=self.target, owner=self.owner
         )
         note(
             f"moved {old!r} to {project.full_name!r}; "
@@ -1042,12 +1042,35 @@ class GroupRemove(Command):
         return 0
 
 
+class GroupDelete(Command):
+    """Delete a group. You must be its owner and its only member, and it must own no projects."""
+
+    group: str = argclass.Argument("group", help="Group name")
+    yes: bool = argclass.Argument("-y", "--yes", default=False, help="Delete without asking")
+
+    async def __call__(self) -> int:
+        if not self.yes and not Confirm.ask(
+            f"delete group {self.group!r}? It loses its access to other projects.",
+            default=False,
+            console=errors,
+        ):
+            warn("nothing deleted")
+            return 1
+        found = await self.connection.call(Groups, "group_delete", group=self.group)
+        note(f"deleted group {self.group!r}")
+        console.print(groups_table(found))
+        return 0
+
+
 class GroupCommands(Command):
     """List your groups with their members."""
 
     create = GroupCreate(aliases=["gc"], help="Create a group and become its owner")
     add = GroupAdd(aliases=["ga"], help="Add a person to a group or change their role")
     remove = GroupRemove(aliases=["gx"], help="Remove a person from a group, or leave it")
+    delete = GroupDelete(
+        aliases=["gd"], help="Delete a group that has no projects and no other members"
+    )
 
     async def __call__(self) -> int:
         console.print(groups_table(await self.connection.call(Groups, "group_list")))
@@ -1061,7 +1084,7 @@ class Projects(Command):
     at, all_computers = computer_options()
     update = ProjectUpdate(aliases=["pu"], help="Set or clear the project language preference")
     members = ProjectMembers(aliases=["pm"], help="Show the people and groups with access")
-    move = ProjectMove(aliases=["pv"], help="Move a project into a group that you own")
+    move = ProjectMove(aliases=["pv"], help="Give a project to a group that you own, or to you")
     share = ProjectShare(aliases=["ps"], help="Give a user or a group access")
     unshare = ProjectUnshare(aliases=["px"], help="Remove the direct access of a user or a group")
     delete = ProjectDelete(

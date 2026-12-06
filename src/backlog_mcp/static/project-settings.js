@@ -1,6 +1,6 @@
 import { editProject, addBinding } from "./project-form.js";
 import { el, button, field, select, projectRoute, modal } from "./dom.js";
-import { groupsRoute, ownedGroups } from "./groups.js";
+import { groupsRoute, ownedGroups, username } from "./groups.js";
 
 export async function projectSettings(project, actions) {
   const { call, navigate, principal, notify } = actions;
@@ -127,7 +127,7 @@ export async function projectSettings(project, actions) {
       onSubmit: async () => show(await call("project_unshare", { project, principal })),
     });
   }
-  async function moveToGroup() {
+  async function moveProject() {
     let names;
     try {
       names = await ownedGroups(call);
@@ -135,22 +135,29 @@ export async function projectSettings(project, actions) {
       notify(error);
       return;
     }
+    const you = username(principal);
+    const current = project.slice(0, project.lastIndexOf("/"));
+    const targets = [you, ...names].filter((name) => name !== current);
     const slug = project.slice(project.lastIndexOf("/") + 1);
-    const group = names.length
-      ? select(names, names[0])
-      : el("p", { class: "muted" }, "You own no group. Create a group on the Groups page first.");
+    const target = targets.length ? select(targets, targets[0]) : null;
+    if (target) target.options[0].textContent = targets[0] === you ? `${you} (you)` : targets[0];
     let moved;
     const saved = await modal({
-      title: "Move to group",
-      description: `The group becomes the owner. Tasks, notes, comments and bindings stay. The name changes to group/${slug}, and the old name ${project} stops working: update --project and ?project= settings that use it.`,
-      content: [names.length ? field("Group", group) : group],
+      title: "Move project",
+      description: `The new owner gets the project. Tasks, notes, comments and bindings stay. The name changes to owner/${slug}, and the old name ${project} stops working: update --project and ?project= settings that use it.`,
+      content: [
+        target
+          ? field("New owner", target)
+          : el("p", { class: "muted" }, "You own no other place for it. Create a group first."),
+      ],
       action: "Move project",
       onSubmit: async () => {
-        if (!names.length) throw new Error("Choose a group that you own.");
-        moved = await call("project_save", { project, group: group.value });
+        if (!target) throw new Error("Choose a new owner.");
+        moved = await call("project_save", { project, owner: target.value });
       },
     });
-    if (saved && moved) navigate(projectRoute(moved.full_name, new URLSearchParams({ view: "settings" })));
+    if (saved && moved)
+      navigate(projectRoute(moved.full_name, new URLSearchParams({ view: "settings" })));
   }
   function changeView(view) {
     try {
@@ -285,7 +292,7 @@ export async function projectSettings(project, actions) {
             "div",
             { class: "row" },
             archive,
-            owner ? button("Move to group", () => moveToGroup()) : null,
+            owner ? button("Move project", () => moveProject()) : null,
             owner ? remove : null,
           ),
         )

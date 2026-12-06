@@ -45,9 +45,9 @@ the project, and binds a directory to it. **Archive project** and **Restore proj
 the archive status. Deleting a project asks for confirmation first.
 
 In **Settings**, **Members** shows people and groups apart. The project owner shares the
-project with a user or a group, changes a role and removes access. **Move to group** gives the
-project to a group that you own; the project name changes to `group/slug`, and the old name
-stops working.
+project with a user or a group, changes a role and removes access. **Move project** gives the
+project to a group that you own, or to you; the project name changes, for example to
+`group/slug`, and the old name stops working.
 
 ## Groups
 
@@ -55,6 +55,9 @@ stops working.
 members. A group page shows each member with a role.
 Group owners add members, change roles and remove members; any member can leave. **New group**
 creates a group, and you become its owner.
+
+**Delete group** removes a group after a confirmation. It works when you are the owner and the
+only member, and the group owns no projects; otherwise the page tells you what to do first.
 
 ## Board and table
 

@@ -573,3 +573,9 @@ UPDATE projects SET owner = :owner, updated_at = :now WHERE id = :project_id;
 
 -- name: delete_owner_members(project_id)!
 DELETE FROM project_members WHERE project_id = :project_id AND role = 'owner';
+
+-- name: delete_principal_members(principal)!
+DELETE FROM project_members WHERE principal = :principal;
+
+-- name: delete_group(identity)!
+DELETE FROM principals WHERE identity = :identity AND kind = 'group';

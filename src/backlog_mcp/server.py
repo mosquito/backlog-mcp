@@ -675,6 +675,10 @@ class SaveGroupMember(BaseModel):
     role: Literal["owner", "editor", "reader"] = "reader"
 
 
+class DeleteGroup(BaseModel):
+    group: str = Field(description="Group name.")
+
+
 class RemoveGroupMember(BaseModel):
     group: str = Field(description="Group name.")
     principal: str = Field(description="A username, or user@computer. Your own name leaves.")
@@ -732,6 +736,25 @@ async def group_member_save(
     return await group_list_result(backlog, connection)
 
 
+@registry.tool(
+    title="Delete a group",
+    annotations=Hint.DESTRUCTIVE | ~Hint.OPEN_WORLD,
+    icons=[Icons.TRASH_CAN],
+)
+async def group_delete(
+    args: DeleteGroup, backlog: Backlog, connection: Connection, transaction: Transaction
+) -> Groups:
+    """Delete a group. Only its owner can do it, when the owner is its only member and the group
+    owns no projects. The group loses its access to other projects.
+    Read backlog://guide/projects for rules."""
+    from .auth import user_identity
+
+    async with transaction:
+        await scope.delete_group(connection, backlog.actor, user_identity(args.group))
+    embeddings.invalidate(backlog)
+    return await group_list_result(backlog, connection)
+
+
 @registry.tool(icons=[Icons.USERS])
 async def group_member_remove(
     args: RemoveGroupMember, backlog: Backlog, connection: Connection, transaction: Transaction
@@ -783,12 +806,12 @@ class SaveProject(BaseModel):
     archived: bool | None = Field(
         default=None, description="Archive the project, or bring it back with false."
     )
-    group: str | None = Field(
+    owner: str | None = Field(
         default=None,
         description=(
-            "A group name. A new project is created in the group (you must own the group). "
-            "An existing project moves into the group (you must own the project and the "
-            "group); its full name becomes group/slug and the old name stops resolving."
+            "Your username or a group that you own. A new project belongs to it. An existing "
+            "project that you own moves to it; its full name becomes owner/slug and the old "
+            "name stops resolving."
         ),
     )
 
@@ -1194,9 +1217,9 @@ async def project_save(
             if "preferred_language" in args.model_fields_set
             else Unset.VALUE
         ),
-        group=args.group,
+        owner=args.owner,
     )
-    if args.group is not None:
+    if args.owner is not None:
         embeddings.invalidate(backlog)
     await changed(project_event(project, Action.UPDATED, computer=backlog.computer))
     return project_out(project, computer=backlog.computer, principal=backlog.principal)
