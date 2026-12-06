@@ -7,7 +7,7 @@ import json
 import logging
 import signal
 from collections.abc import AsyncIterator, Awaitable, Callable, Collection, Sequence
-from typing import Any
+from typing import Any, Literal
 
 from aiohttp import web
 from aiohttp.typedefs import Middleware
@@ -17,7 +17,7 @@ from aiohttp_tiny_mcp.console import Console
 from aiohttp_tiny_mcp.storage.namespaces import namespace
 from yarl import URL
 
-from . import webui
+from . import agent_tokens, webui
 from .auth import (
     VERIFIED,
     BasicAuthentication,
@@ -36,6 +36,8 @@ Handler = Callable[[web.Request], Awaitable[web.StreamResponse]]
 ENDPOINT_PATH = "/mcp"
 CONSOLE_PATH = "/console"
 PRINCIPAL = web.RequestKey("backlog_principal", Principal)
+#: Agent token issue, list and revoke, outside MCP.
+TOKENS_PATH = "/tokens"
 STORAGE = web.AppKey("backlog_storage", ProtocolStorage)
 
 CONSOLE_ABOUT = (
@@ -73,11 +75,7 @@ def bind(backlog: Backlog, configured: Registry | None = None) -> Middleware:
                     )
             view = backlog.view(computer=computer, project=project, principal=identity)
             if identity is not None:
-                jwt = any(
-                    isinstance(policy, JWTAuthentication) and result is principal
-                    for policy, result in request.get(VERIFIED, {}).items()
-                )
-                view.auth_type = "jwt" if jwt else "basic"
+                view.auth_type = auth_type(request, principal)
             use(view)
             if configured is not None:
                 ACTIVE_REGISTRY.set(configured)
@@ -109,6 +107,64 @@ def bind(backlog: Backlog, configured: Registry | None = None) -> Middleware:
         return response
 
     return middleware
+
+
+def auth_type(request: web.Request, principal: Principal) -> Literal["agent", "jwt", "basic"]:
+    """The kind of credentials that authenticated this request."""
+    for policy, result in request.get(VERIFIED, {}).items():
+        if result is principal and isinstance(policy, JWTAuthentication):
+            return "agent" if principal.client_id == agent_tokens.AGENT else "jwt"
+    return "basic"
+
+
+def token_routes(backlog: Backlog) -> list[web.RouteDef]:
+    """Issue, list and revoke the agent tokens of the signed-in person.
+
+    These routes are outside MCP. A request with an agent token is refused, so an agent
+    cannot make or revoke tokens.
+    """
+
+    def caller(request: web.Request) -> str:
+        principal: Principal | None = request.get(PRINCIPAL)
+        if principal is None or not principal.namespace:
+            raise web.HTTPUnauthorized(text="sign in to manage agent tokens")
+        if auth_type(request, principal) == "agent":
+            raise web.HTTPForbidden(text="an agent token cannot manage agent tokens")
+        return principal.namespace
+
+    async def listing(request: web.Request) -> web.Response:
+        principal = caller(request)
+        items = await agent_tokens.listing(await backlog.open(), principal)
+        return web.json_response({"items": items})
+
+    async def issue(request: web.Request) -> web.Response:
+        principal = caller(request)
+        try:
+            body = await request.json()
+            name = str(body["name"])
+            days = int(body["days"])
+        except (ValueError, KeyError, TypeError) as error:
+            raise web.HTTPBadRequest(text='send {"name": "...", "days": N}') from error
+        try:
+            token, item = await agent_tokens.issue(
+                backlog, await backlog.open(), principal, name, days
+            )
+        except ValueError as error:
+            raise web.HTTPBadRequest(text=str(error)) from error
+        return web.json_response({"token": token, **item}, status=201)
+
+    async def revoke(request: web.Request) -> web.Response:
+        principal = caller(request)
+        jti = request.match_info["jti"]
+        if not await agent_tokens.revoke(backlog, await backlog.open(), principal, jti):
+            raise web.HTTPNotFound(text=f"no active agent token {jti!r}")
+        return web.json_response({"jti": jti, "revoked": True})
+
+    return [
+        web.get("", listing),
+        web.post("", issue),
+        web.delete("/{jti}", revoke),
+    ]
 
 
 def authentication(endpoint: Endpoint) -> Middleware:
@@ -174,7 +230,16 @@ def application(
         )
     if (jwt_issuer or jwt_audience) and not (jwt_public_key or jwt_pre_shared_key):
         raise ValueError("JWT issuer and audience require a JWT public key or pre-shared key")
-    if not policies:
+    if policies:
+        # Agent tokens need a person who signs in some other way to issue them. They join the
+        # first Bearer policy, so the server sends one Bearer challenge.
+        agents = agent_tokens.AgentTokenVerifier(backlog)
+        bearer = next((p for p in policies if isinstance(p, JWTAuthentication)), None)
+        if bearer is None:
+            policies.append(JWTAuthentication(agents))
+        else:
+            bearer.verifiers.insert(0, agents)
+    else:
         log.warning("no credentials given: every request is served without authentication")
     configured, storage = persistent_registry(backlog, policies)
     middlewares: list[Middleware] = [bind(backlog, configured)]
@@ -192,6 +257,10 @@ def application(
     app[STORAGE] = storage
     app.add_routes(endpoint.metadata_routes())
     app.add_subapp(ENDPOINT_PATH, mcp)
+    if policies:
+        tokens = web.Application(middlewares=[authentication(endpoint), bind(backlog, configured)])
+        tokens.add_routes(token_routes(backlog))
+        app.add_subapp(TOKENS_PATH, tokens)
 
     async def index(request: web.Request) -> web.Response:
         raise web.HTTPFound("/ui/")

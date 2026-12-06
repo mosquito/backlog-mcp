@@ -98,7 +98,7 @@ class Backlog:
         project: str | None = None,
         computer: str | None = None,
     ) -> None:
-        self.auth_type: Literal["basic", "jwt", "none"] = "none"
+        self.auth_type: Literal["agent", "basic", "jwt", "none"] = "none"
         self.database = database if isinstance(database, Database) else connect(database)
         self.principal = principal
         self.cwd = Path(cwd).expanduser().resolve() if cwd else Path.cwd().resolve()

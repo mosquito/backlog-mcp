@@ -30,10 +30,12 @@ TABLES = (
     "task_edit_claims",
     "notes",
     "task_comments",
+    "agent_tokens",
 )
 #: The primary key of each table: restore finds an existing row by it.
 KEYS = {
     "principals": ("identity",),
+    "agent_tokens": ("jti",),
     "group_members": ("group_identity", "principal"),
     "projects": ("id",),
     "project_members": ("project_id", "principal"),

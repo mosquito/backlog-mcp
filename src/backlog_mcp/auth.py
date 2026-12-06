@@ -174,16 +174,21 @@ class BasicAuthentication(BasicAuth):
 class JWTAuthentication(Authentication):
     """Authenticate externally issued JWTs without advertising an OAuth server."""
 
-    def __init__(self, verifier: TokenVerifier) -> None:
+    def __init__(self, verifier: TokenVerifier, *more: TokenVerifier) -> None:
         super().__init__()
-        self.verifier = verifier
+        #: The verifiers in order; the first that accepts the token wins.
+        self.verifiers = [verifier, *more]
 
     async def authenticate(self, request: web.Request) -> Principal | None:
         verified: dict[Authentication, Principal | None] = request.setdefault(VERIFIED, {})
         if self in verified:
             return verified[self]
         token = request_token(request, scheme="Bearer", query_parameter="token")
-        principal = await self.verifier.verify(token) if token else None
+        principal = None
+        for verifier in self.verifiers if token else ():
+            principal = await verifier.verify(token)
+            if principal is not None:
+                break
         if principal and principal.subject:
             try:
                 identity = user_identity(principal.subject)

@@ -357,6 +357,8 @@ async def test_existing_schema_is_registered_without_changing_links(
     external.execute("DROP VIEW project_access")
     external.execute("DROP TABLE group_members")
     external.execute("ALTER TABLE principals DROP COLUMN kind")
+    external.execute("DROP TABLE agent_tokens")
+    external.execute("DROP TABLE agent_signing_key")
     assert (await operations.read_task(await backlog.open(), backlog.actor, a)).title == "Task 0"
     assert (await operations.task_links(await backlog.open(), backlog.actor, b))[
         0

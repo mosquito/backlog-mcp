@@ -194,7 +194,7 @@ class Identity(Actor):
         default=0,
         description="Accessible tasks assigned to this user@computer, across all statuses.",
     )
-    auth_type: Literal["basic", "jwt", "none"] = Field(
+    auth_type: Literal["agent", "basic", "jwt", "none"] = Field(
         description="Authentication used by this connection."
     )
     handle: str = Field(description="Owner handle used in qualified project names.")
