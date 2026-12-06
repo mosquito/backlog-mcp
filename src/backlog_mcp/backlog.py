@@ -520,7 +520,7 @@ async def remove_group_member(
 
 
 async def groups(connection: Connection, actor: Actor) -> list[dict[str, Any]]:
-    """The groups of the actor, each with its members."""
+    """The groups of the actor, each with its members and its projects."""
     found = []
     async for row in QUERIES.groups_of(connection, principal=actor.principal):
         found.append(dict(row))
@@ -528,6 +528,10 @@ async def groups(connection: Connection, actor: Actor) -> list[dict[str, Any]]:
         group["members"] = [
             dict(row)
             async for row in QUERIES.group_members(connection, group_identity=group["identity"])
+        ]
+        group["projects"] = [
+            dict(row)
+            async for row in QUERIES.group_projects(connection, group_identity=group["identity"])
         ]
     return found
 

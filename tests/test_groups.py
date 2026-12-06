@@ -347,3 +347,25 @@ async def test_group_deletion_over_mcp(backlog: Backlog) -> None:
         # The share of the deleted group is gone; the name is free again.
         assert (await call(alice, "project_members", project=other["full_name"]))["groups"] == []
         await call(bob, "group_create", name="team")
+
+
+async def test_group_list_shows_the_projects_of_each_group(backlog: Backlog) -> None:
+    app = httpd.application(backlog, basic=["alice:password", "bob:password"])
+    async with (
+        TestServer(app) as server,
+        account(server, "alice") as alice,
+        account(server, "bob") as bob,
+    ):
+        await call(alice, "group_create", name="team")
+        await call(alice, "group_member_save", group="team", principal="bob", role="reader")
+        await call(alice, "project_save", root="", name="Board", owner="team")
+        shared = await call(alice, "project_save", root="", name="Roadmap")
+        await call(
+            alice, "project_share", project=shared["full_name"], principal="team", role="editor"
+        )
+        await call(alice, "project_save", root="", name="Private")
+        groups = (await call(bob, "group_list"))["items"]
+        assert [(project["full_name"], project["role"]) for project in groups[0]["projects"]] == [
+            ("alice/roadmap", "editor"),
+            ("team/board", "owner"),
+        ]

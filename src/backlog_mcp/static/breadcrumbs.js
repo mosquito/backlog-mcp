@@ -1,23 +1,14 @@
 import { el, link, projectRoute, memoryRoute, taskRoute } from "./dom.js";
 
-/** The two roots of the trail: Projects and Groups. The root of the current page is marked. */
-function roots(target) {
-  const groups = target.kind === "groups";
-  const root = (label, href, active) =>
-    active && !target.group && (groups || target.kind === "projects")
-      ? el("span", { "aria-current": "page" }, label)
-      : link(label, href);
-  return el(
-    "li",
-    { class: "crumb-roots" },
-    root("Projects", "/ui/", !groups),
-    el("span", { class: "crumb-divider", "aria-hidden": "true" }, "|"),
-    root("Groups", "/ui/?view=groups", groups),
-  );
-}
-
+/** The order is always the same: Projects, then "| Groups". The trail of the page follows
+ * its section: `Projects › test/test | Groups`, or `Projects | Groups › team`. */
 export function breadcrumbs(target, project) {
-  const items = [];
+  const groups = target.kind === "groups";
+  const items = [
+    groups
+      ? { label: "Groups", href: "/ui/?view=groups" }
+      : { label: "Projects", href: "/ui/" },
+  ];
   if (project) items.push({ label: project, href: projectRoute(project) });
   switch (target.kind) {
     case "tasks":
@@ -57,18 +48,21 @@ export function breadcrumbs(target, project) {
       else if (target.params.get("edit") === "true") items.push({ label: "Edit" });
       break;
   }
+  const trail = items.map((item, index) =>
+    el(
+      "li",
+      // The Groups item of a groups page takes the "|" divider.
+      { class: groups && index === 0 ? "crumb-switch" : "" },
+      index === items.length - 1
+        ? el("span", { "aria-current": "page" }, item.label)
+        : link(item.label, item.href),
+    ),
+  );
   return el(
     "ol",
     {},
-    roots(target),
-    ...items.map((item, index) =>
-      el(
-        "li",
-        {},
-        index === items.length - 1
-          ? el("span", { "aria-current": "page" }, item.label)
-          : link(item.label, item.href),
-      ),
-    ),
+    ...(groups
+      ? [el("li", {}, link("Projects", "/ui/")), ...trail]
+      : [...trail, el("li", { class: "crumb-switch" }, link("Groups", "/ui/?view=groups"))]),
   );
 }

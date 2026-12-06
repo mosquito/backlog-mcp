@@ -583,3 +583,15 @@ DELETE FROM principals WHERE identity = :identity AND kind = 'group';
 -- name: delete_root(project_id, principal, computer, root)!
 DELETE FROM project_roots WHERE project_id = :project_id AND principal = :principal AND
     computer = :computer AND root = :root;
+
+-- name: group_projects(group_identity)
+-- Projects that the group owns, then projects shared with it, with the role of the group.
+SELECT p.id, u.handle || '/' || p.slug AS full_name, p.name, 'owner' AS role, p.archived
+FROM projects p JOIN principals u ON u.identity = p.owner
+WHERE p.owner = :group_identity
+UNION ALL
+SELECT p.id, u.handle || '/' || p.slug AS full_name, p.name, m.role, p.archived
+FROM project_members m JOIN projects p ON p.id = m.project_id
+JOIN principals u ON u.identity = p.owner
+WHERE m.principal = :group_identity
+ORDER BY full_name;

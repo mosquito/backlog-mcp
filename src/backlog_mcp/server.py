@@ -655,10 +655,21 @@ class GroupMember(BaseModel):
     role: str
 
 
+class GroupProject(BaseModel):
+    full_name: str
+    name: str
+    role: str = Field(description="owner for a project of the group, else the shared role.")
+    archived: bool = False
+
+
 class Group(BaseModel):
     name: str = Field(description="The group name; projects of the group are named name/slug.")
     role: str = Field(description="Your role in the group.")
     members: list[GroupMember] = Field(default_factory=list)
+    projects: list[GroupProject] = Field(
+        default_factory=list,
+        description="Projects that the group owns or that are shared with it.",
+    )
 
 
 class Groups(Actor):
@@ -691,6 +702,15 @@ async def group_list_result(backlog: Backlog, connection: Connection) -> Groups:
                 name=item["name"],
                 role=item["role"],
                 members=[GroupMember(**member) for member in item["members"]],
+                projects=[
+                    GroupProject(
+                        full_name=project["full_name"],
+                        name=project["name"],
+                        role=project["role"],
+                        archived=bool(project["archived"]),
+                    )
+                    for project in item["projects"]
+                ],
             )
             for item in await scope.groups(connection, backlog.actor)
         ],

@@ -457,3 +457,10 @@ async def test_unbind_a_directory_from_the_cli(remote: RemoteRunner, backlog: Ba
     assert project is not None and project.roots == []
     code, output = await remote("pr", "pb", "client-workspace", str(remote.root))
     assert code == 1 and "no binding" in output
+
+
+async def test_groups_command_lists_group_projects(remote: RemoteRunner) -> None:
+    assert (await remote("groups", "create", "team"))[0] == 0
+    assert (await remote("init", "Team board", "--owner", "team"))[0] == 0
+    code, output = await remote("groups")
+    assert code == 0 and "group projects" in output and "team/team-board" in output

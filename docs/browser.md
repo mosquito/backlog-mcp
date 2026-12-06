@@ -53,8 +53,9 @@ after a confirmation.
 
 ## Groups
 
-**Groups**, next to **Projects** at the start of the breadcrumbs, lists your groups with their
-members. A group page shows each member with a role.
+The breadcrumbs start at the section of the page, **Projects** or **Groups**, and end with a
+link to the other section. **Groups** lists your groups with their members. A group page shows
+the projects that the group owns or that are shared with it, and each member with a role.
 Group owners add members, change roles and remove members; any member can leave. **New group**
 creates a group, and you become its owner.
 

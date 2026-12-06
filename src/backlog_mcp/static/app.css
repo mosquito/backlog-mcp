@@ -103,11 +103,9 @@ header {
 #breadcrumbs [aria-current="page"] {
   color: var(--text);
 }
-#breadcrumbs .crumb-roots {
-  display: inline-flex;
-  gap: 8px;
-}
-#breadcrumbs .crumb-divider {
+#breadcrumbs li.crumb-switch::before {
+  content: "|";
+  margin: 0 4px 0 0;
   color: var(--line);
 }
 #principal {

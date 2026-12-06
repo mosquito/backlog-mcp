@@ -1020,6 +1020,19 @@ def groups_table(groups: Groups) -> Table:
     return table
 
 
+def group_projects_table(groups: Groups) -> Table:
+    """One row per project of each group: owned by the group, or shared with it."""
+    table = titled("group projects")
+    table.add_column("group", style="bold magenta")
+    table.add_column("project", style="bold")
+    table.add_column("access")
+    for group in groups.items:
+        for project in group.projects:
+            access = "owned" if project.role == "owner" else project.role
+            table.add_row(group.name, project.full_name, access)
+    return table
+
+
 class GroupCreate(Command):
     """Create a group. You become its owner."""
 
@@ -1094,7 +1107,10 @@ class GroupCommands(Command):
     )
 
     async def __call__(self) -> int:
-        console.print(groups_table(await self.connection.call(Groups, "group_list")))
+        found = await self.connection.call(Groups, "group_list")
+        console.print(groups_table(found))
+        if any(group.projects for group in found.items):
+            console.print(group_projects_table(found))
         return 0
 
 

@@ -1,4 +1,4 @@
-import { el, button, link, field, select, modal } from "./dom.js";
+import { el, button, link, field, select, modal, projectRoute } from "./dom.js";
 
 const ROLES = ["reader", "editor", "owner"];
 
@@ -125,6 +125,36 @@ function groupPanel(group, me, actions, show) {
   );
 }
 
+/** Projects of a group: the ones it owns and the ones shared with it. */
+function projectsPanel(group) {
+  const projects = group.projects || [];
+  return el(
+    "section",
+    { class: "panel group-projects" },
+    el("h2", {}, "Projects"),
+    projects.length
+      ? el(
+          "div",
+          {},
+          ...projects.map((project) =>
+            el(
+              "div",
+              { class: "member-row" },
+              el("a", { href: projectRoute(project.full_name) }, el("strong", {}, project.full_name)),
+              el("span", { class: "muted" }, project.name),
+              el("span", { class: "tag" }, project.role === "owner" ? "owned" : project.role),
+              project.archived ? el("span", { class: "tag" }, "archived") : null,
+            ),
+          ),
+        )
+      : el(
+          "p",
+          { class: "muted" },
+          "No projects yet. Move a project to the group, or share one with it, in project settings.",
+        ),
+  );
+}
+
 /** A short member list for a group card: five names, then a count of the others. */
 function summary(list) {
   const names = [...list].sort(byRole).map((member) => member.principal);
@@ -183,6 +213,7 @@ export async function groupsPage(target, actions) {
             group ? el("p", { class: "muted" }, `Your role: ${group.role}`) : null),
           link("All groups", groupsRoute()),
         ),
+        ...(group ? [projectsPanel(group)] : []),
         group
           ? groupPanel(group, me, actions, show)
           : el("p", { class: "muted" }, "You are not a member of this group."),
