@@ -407,3 +407,21 @@ async def test_groups_and_project_sharing_from_the_cli(
     assert code == 0 and "bob" not in output
     code, output = await remote("gr", "gx", "team", "tester")
     assert code == 1 and "one owner" in output
+
+
+async def test_group_projects_from_the_cli(remote: RemoteRunner, backlog: Backlog) -> None:
+    assert (await remote("groups", "create", "team"))[0] == 0
+    code, output = await remote("init", "Team board", "--group", "team")
+    assert code == 0 and "team/team-board" in output, output
+    project = await mutate(
+        scope.add_project(
+            await backlog.open(), backlog.actor, slug="solo", name="Solo", root="", computer="x"
+        ),
+        backlog.transaction,
+    )
+    code, output = await remote("projects", "move", "tester/solo", "team")
+    assert code == 0 and "team/solo" in output, output
+    moved = await scope.read_project(await backlog.open(), backlog.actor, project.id)
+    assert moved is not None and moved.full_name == "team/solo"
+    code, output = await remote("pr", "pv", "team/solo", "nobody")
+    assert code == 1 and "no group" in output

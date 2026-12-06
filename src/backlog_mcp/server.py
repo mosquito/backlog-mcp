@@ -783,6 +783,14 @@ class SaveProject(BaseModel):
     archived: bool | None = Field(
         default=None, description="Archive the project, or bring it back with false."
     )
+    group: str | None = Field(
+        default=None,
+        description=(
+            "A group name. A new project is created in the group (you must own the group). "
+            "An existing project moves into the group (you must own the project and the "
+            "group); its full name becomes group/slug and the old name stops resolving."
+        ),
+    )
 
 
 class DeleteProject(BaseModel):
@@ -1186,7 +1194,10 @@ async def project_save(
             if "preferred_language" in args.model_fields_set
             else Unset.VALUE
         ),
+        group=args.group,
     )
+    if args.group is not None:
+        embeddings.invalidate(backlog)
     await changed(project_event(project, Action.UPDATED, computer=backlog.computer))
     return project_out(project, computer=backlog.computer, principal=backlog.principal)
 
@@ -1249,9 +1260,7 @@ async def project_delete(
     if not answer.get("ok"):
         found.detail = "cancelled"
         return found
-    recipients = [
-        member["principal"] for member in await members(connection, backlog.actor, project.id)
-    ]
+    recipients = await notification_recipients(connection, backlog.actor, project.id)
     neighbors = await linked_tasks(backlog, project_id=project.id)
     await backlog.delete(project, connection, transaction)
     await invalidate_linked_tasks(

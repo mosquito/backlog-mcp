@@ -567,3 +567,9 @@ WHERE g.principal = :principal ORDER BY p.handle;
 
 -- name: delete_member(project_id, principal)!
 DELETE FROM project_members WHERE project_id = :project_id AND principal = :principal;
+
+-- name: move_project(project_id, owner, now)!
+UPDATE projects SET owner = :owner, updated_at = :now WHERE id = :project_id;
+
+-- name: delete_owner_members(project_id)!
+DELETE FROM project_members WHERE project_id = :project_id AND role = 'owner';

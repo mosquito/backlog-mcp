@@ -799,6 +799,9 @@ class Init(Command):
     existing: str = argclass.Argument(
         default="", help="Bind this checkout to an existing project slug"
     )
+    group: str = argclass.Argument(
+        default="", help="Create the new project in this group; you must own the group"
+    )
 
     def registration(self, computer: str, root: Path, projects: list[ProjectOut]) -> Registration:
         if self.project_name and self.existing:
@@ -814,12 +817,14 @@ class Init(Command):
                     f"project already exists; use `backlog init --existing {matches[0].full_name}` "
                     "to bind this directory, or choose a different name"
                 )
-            return Registration(name=name, description=self.details)
+            return Registration(name=name, description=self.details, group=self.group or None)
         return super().registration(computer, root, projects)
 
     async def __call__(self) -> int:
         if self.project_name and self.existing:
             raise ToolError("choose a new project name or --existing, not both")
+        if self.group and not self.project_name:
+            raise ToolError("--group needs a new project name")
         if self.project_name and not self.project_name.strip():
             raise ToolError("project name must not be empty")
         if self.existing:
@@ -919,6 +924,24 @@ def members_table(members: Members) -> Table:
     for group in members.groups:
         table.add_row("group", group["name"], group["role"])
     return table
+
+
+class ProjectMove(Command):
+    """Move a project into a group. You must own the project and the group."""
+
+    target: str = argclass.Argument("target", help="Project slug, or a path inside it")
+    group: str = argclass.Argument("group", help="Group name")
+
+    async def __call__(self) -> int:
+        old = self.target
+        project = await self.connection.call(
+            ProjectOut, "project_save", project=self.target, group=self.group
+        )
+        note(
+            f"moved {old!r} to {project.full_name!r}; "
+            "the old name no longer resolves, so update --project and ?project= settings"
+        )
+        return 0
 
 
 class ProjectMembers(Command):
@@ -1038,6 +1061,7 @@ class Projects(Command):
     at, all_computers = computer_options()
     update = ProjectUpdate(aliases=["pu"], help="Set or clear the project language preference")
     members = ProjectMembers(aliases=["pm"], help="Show the people and groups with access")
+    move = ProjectMove(aliases=["pv"], help="Move a project into a group that you own")
     share = ProjectShare(aliases=["ps"], help="Give a user or a group access")
     unshare = ProjectUnshare(aliases=["px"], help="Remove the direct access of a user or a group")
     delete = ProjectDelete(

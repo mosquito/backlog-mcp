@@ -264,3 +264,52 @@ async def test_groups_over_mcp(backlog: Backlog) -> None:
             alice, "group_member_remove", group="team", principal="alice"
         )
         assert "taken" in await refused(carol, "group_create", name="alice")
+
+
+async def test_group_owned_projects_over_mcp(backlog: Backlog) -> None:
+    app = httpd.application(backlog, basic=["alice:password", "bob:password", "carol:password"])
+    async with (
+        TestServer(app) as server,
+        account(server, "alice") as alice,
+        account(server, "bob") as bob,
+        account(server, "carol") as carol,
+    ):
+        await call(alice, "group_create", name="team")
+        await call(alice, "group_member_save", group="team", principal="bob", role="editor")
+        await call(alice, "group_member_save", group="team", principal="carol", role="reader")
+        # Only a group owner creates a project in the group.
+        assert "owner" in await refused(bob, "project_save", root="", name="Nope", group="team")
+        created = await call(alice, "project_save", root="", name="Board", group="team")
+        assert created["full_name"] == "team/board"
+        # Group roles apply: bob edits, carol reads.
+        await call(bob, "task_add", project="team/board", title="From bob")
+        assert "editor" in await refused(carol, "task_add", project="team/board", title="No")
+        # Move an existing project with history into the group.
+        mine = await call(alice, "project_save", root="", name="Mine")
+        task = await call(alice, "task_add", project=mine["full_name"], title="Keep me")
+        await call(alice, "task_comment_add", task_id=task["id"], body="A comment")
+        note = await call(
+            alice, "memory_save", project=mine["full_name"], title="Kept", body="x", shared=True
+        )
+        # bob does not see the private project, so he cannot move it.
+        assert "no project" in await refused(
+            bob, "project_save", project=mine["full_name"], group="team"
+        )
+        moved = await call(alice, "project_save", project=mine["full_name"], group="team")
+        assert (moved["id"], moved["full_name"]) == (mine["id"], "team/mine")
+        assert (await call(bob, "task_get", id=task["id"]))["project"] == "team/mine"
+        assert (await call(bob, "memory_get", id=note["id"]))["title"] == "Kept"
+        assert len((await call(bob, "task_comment_list", task_id=task["id"]))["items"]) >= 1
+        # The old full name disappears.
+        assert "alice/mine" in await refused(alice, "project_board", project="alice/mine")
+        # alice has no direct owner row now: out of the group, she loses the project.
+        members = await call(alice, "project_members", project="team/mine")
+        assert members["items"] == []
+        # bob owns his project but only edits in the group: the move is refused.
+        own = await call(bob, "project_save", root="", name="Bobs")
+        assert "owner" in await refused(bob, "project_save", project=own["full_name"], group="team")
+        # A slug that the group already has is refused.
+        await call(alice, "project_save", root="", name="Board")
+        assert "already has" in await refused(
+            alice, "project_save", project="alice/board", group="team"
+        )

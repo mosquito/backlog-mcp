@@ -190,11 +190,12 @@ and `min_score` is `--min-score`. The command sends one formulation.
 | `projects update` | `pu` | `TARGET`, `--preferred-language LANG` or `--clear-preferred-language` |
 | `projects delete` | `pd` | `TARGET`, `-y`/`--yes` |
 | `projects members` | `pm` | `TARGET` |
+| `projects move` | `pv` | `TARGET GROUP` |
 | `projects share` | `ps` | `TARGET PRINCIPAL`, `--role reader` or `editor` |
 | `projects unshare` | `px` | `TARGET PRINCIPAL` |
 | `board` | `bo` | `[PROJECT]`; omit it for the selected project |
 | `stats` | `ss` | Scope options |
-| `init` | `in` | `[NAME]`, `--description TEXT`, `--existing PROJECT` |
+| `init` | `in` | `[NAME]`, `--description TEXT`, `--existing PROJECT`, `--group GROUP` |
 
 `projects` lists the projects of this computer with their directories and task counts.
 Archived projects appear only with `--archived`.
@@ -209,6 +210,12 @@ directories for a new registration. It asks for confirmation unless `--yes` is g
 share. A group gives each of its members its project role. `projects unshare` removes the
 direct access of a user or a group, and `projects members` shows the people and the groups
 with direct access.
+
+`projects move` gives a project to a group. You must own the project and the group. The
+project keeps its id, tasks, notes, comments, links and directories; its name changes from
+`alice/my-project` to `team/my-project`, and the old name stops working. A group that already
+has a project with the same slug refuses it. `init NAME --group GROUP` creates the project in
+a group from the start.
 
 `board` shows the project description, its directories, task counts, and the ready and
 claimed tasks. It also prints the global notes in full.
@@ -235,7 +242,8 @@ backlog task move 3 alice/other-project
 
 A group gives access to every project that it is a member of. The person who creates a group
 is its owner. Only owners add members, change roles and remove members; any member can remove
-themselves. A group keeps at least one owner. A group name is never a user name, and nobody
+themselves. A group keeps at least one owner. A group can also own projects: its owners
+are owners of the project, and its editors and readers have those roles. A group name is never a user name, and nobody
 can sign in with it.
 
 ```bash
@@ -243,6 +251,8 @@ backlog groups create team
 backlog groups add team bob --role editor
 backlog projects share alice/my-project team --role editor
 backlog projects unshare alice/my-project team
+backlog projects move alice/my-project team
+backlog init "Team board" --group team
 ```
 
 ## Computers

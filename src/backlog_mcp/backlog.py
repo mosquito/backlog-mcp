@@ -260,9 +260,12 @@ class Backlog:
             return Reach(computer=self.computer)
         return Reach(project=await self.resolve(project))
 
-    async def free_slug(self, wanted: str) -> str:
+    async def free_slug(self, wanted: str, group: str | None = None) -> str:
         connection = await self.open()
-        taken = set(await slugs(connection, self.actor, owned=True))
+        if group is None:
+            taken = set(await slugs(connection, self.actor, owned=True))
+        else:
+            taken = {row["slug"] async for row in QUERIES.owned_slugs(connection, principal=group)}
         if wanted not in taken:
             return wanted
         for suffix in range(2, len(taken) + 3):
@@ -272,7 +275,12 @@ class Backlog:
         raise AssertionError("every candidate slug was taken")
 
     async def create(
-        self, root: Path | str, *, name: str | None = None, description: str = ""
+        self,
+        root: Path | str,
+        *,
+        name: str | None = None,
+        description: str = "",
+        group: str | None = None,
     ) -> Project:
         """Register a directory of this computer as a project, or return the project it has.
 
@@ -284,7 +292,7 @@ class Backlog:
         connection = await self.open()
         if str(root) == "":
             label = name or "project"
-            slug = await self.free_slug(slugify(label))
+            slug = await self.free_slug(slugify(label), group)
             async with self.transaction:
                 created = await add_project(
                     connection,
@@ -294,6 +302,7 @@ class Backlog:
                     root="",
                     computer=self.computer,
                     description=description,
+                    group=group,
                 )
             enqueue(self, created)
             return created
@@ -304,7 +313,7 @@ class Backlog:
         if not self.remote and not path.is_dir():
             raise ValueError(f"no such directory on {self.computer!r}: {path}")
         label = name or path.name or "project"
-        slug = await self.free_slug(slugify(label))
+        slug = await self.free_slug(slugify(label), group)
         async with self.transaction:
             created = await add_project(
                 connection,
@@ -314,6 +323,7 @@ class Backlog:
                 root=path,
                 computer=self.computer,
                 description=description,
+                group=group,
             )
         enqueue(self, created)
         log.info("registered project %s at %s on %s", created.slug, path, self.computer)
@@ -330,9 +340,16 @@ class Backlog:
         description: str | None = None,
         archived: bool | None = None,
         preferred_language: str | None | Unset = Unset.VALUE,
+        group: str | None = None,
     ) -> Project:
-        """Register a project, or update the one named. Defaults to the working directory."""
+        """Register a project, or update the one named. Defaults to the working directory.
+
+        With `group`, a new project is created in the group, and an existing one moves into it.
+        """
         from .embeddings import enqueue
+
+        if group is not None:
+            group = user_identity(group)
 
         match reference, root:
             case None | "", None:
@@ -343,9 +360,13 @@ class Backlog:
                 #: Nothing named: the working directory, registered if it is new.
                 path = self.absolute(self.cwd)
                 found = await project_by_root(connection, self.actor, path, computer=self.computer)
-                project = found if found is not None else await self.create(checkout_root(path))
+                if found is None:
+                    found = await self.create(checkout_root(path), group=group)
+                project = found
             case None | "", (str() | Path()) as directory:
-                project = await self.create(directory, name=name, description=description or "")
+                project = await self.create(
+                    directory, name=name, description=description or "", group=group
+                )
             case str() as named, (str() | Path()) as directory:
                 project = await self.lookup(named)
                 root_text = str(directory)
@@ -365,6 +386,8 @@ class Backlog:
             case str() as named, None:
                 project = await self.lookup(named)
         async with transaction:
+            if group is not None:
+                await move_project(connection, self.actor, project.id, group)
             updated = await update_project(
                 connection,
                 self.actor,
@@ -497,6 +520,29 @@ async def groups(connection: Connection, actor: Actor) -> list[dict[str, Any]]:
             async for row in QUERIES.group_members(connection, group_identity=group["identity"])
         ]
     return found
+
+
+async def move_project(connection: Connection, actor: Actor, project_id: int, group: str) -> None:
+    """Give a project to a group. The actor must own the project and the group.
+
+    The direct owners lose their direct membership; the group gives the owner role now.
+    Other members, roots, tasks, notes, comments and links stay.
+    """
+    await require(connection, actor, project_id, role="owner")
+    await require_group(connection, actor, group, role="owner")
+    row = await QUERIES.project(connection, project_id=project_id, principal=actor.principal)
+    assert row is not None, "the actor has access to the project"
+    if row["owner"] == group:
+        return
+    if row["slug"] in {
+        item["slug"] async for item in QUERIES.owned_slugs(connection, principal=group)
+    }:
+        raise ValueError(f"group {group!r} already has a project {row['slug']!r}")
+    try:
+        await QUERIES.move_project(connection, project_id=project_id, owner=group, now=time.time())
+    except IntegrityError as error:
+        raise ValueError(f"group {group!r} already has a project {row['slug']!r}") from error
+    await QUERIES.delete_owner_members(connection, project_id=project_id)
 
 
 async def keep_an_owner(connection: Connection, group: str) -> None:
@@ -665,8 +711,14 @@ async def add_project(
     computer: str,
     description: str = "",
     preferred_language: str | None = None,
+    group: str | None = None,
 ) -> Project:
+    """Create a project. With `group`, the group owns it and the actor must own the group.
 
+    The creator of a group project gets no direct membership: the group gives the role.
+    """
+    if group is not None:
+        await require_group(connection, actor, group, role="owner")
     now = time.time()
     inserted_id = await QUERIES.add_project(
         connection,
@@ -676,15 +728,16 @@ async def add_project(
         preferred_language=preferred_language,
         created_at=now,
         updated_at=now,
-        owner=actor.principal,
+        owner=group or actor.principal,
         created_principal=actor.principal,
         created_computer=actor.computer or hostname(),
         updated_principal=actor.principal,
         updated_computer=actor.computer or hostname(),
     )
-    await QUERIES.save_member(
-        connection, project_id=inserted_id, principal=actor.principal, role="owner"
-    )
+    if group is None:
+        await QUERIES.save_member(
+            connection, project_id=inserted_id, principal=actor.principal, role="owner"
+        )
     await QUERIES.add_root(
         connection,
         project_id=inserted_id,
