@@ -93,20 +93,20 @@ try {
   await page
     .getByRole("button", { name: "Share project", exact: true })
     .click();
-  await page.getByLabel("Principal", { exact: true }).fill("missing");
+  await page.getByLabel("User or group", { exact: true }).fill("missing");
   await page.getByRole("button", { name: "Grant access" }).click();
   await page
     .getByRole("alert")
     .filter({ hasText: "Unknown principal" })
     .waitFor();
-  await page.getByLabel("Principal", { exact: true }).fill("charlie");
+  await page.getByLabel("User or group", { exact: true }).fill("charlie");
   await page.getByRole("button", { name: "Grant access" }).click();
   await page.locator(".action-dialog").waitFor({ state: "detached" });
   assert.match(await page.locator(".project-members").innerText(), /charlie/);
   await page
     .locator(".member-row")
     .filter({ hasText: "bob@unknown" })
-    .getByRole("button")
+    .getByRole("button", { name: "Change role" })
     .click();
   await page.getByRole("combobox", { name: /Role/ }).selectOption("editor");
   await page.getByRole("button", { name: "Save role" }).click();

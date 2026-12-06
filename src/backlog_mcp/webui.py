@@ -25,6 +25,7 @@ MODULES = (
     "breadcrumbs.js",
     "project-settings.js",
     "project-form.js",
+    "groups.js",
     "assignments.js",
     "statistics.js",
     "scope.js",

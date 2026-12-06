@@ -1953,3 +1953,9 @@ main {
 .search-history summary { cursor: pointer; color: var(--muted); }
 #search-history-list { display: grid; max-height: 25dvh; overflow: auto; margin-top: 8px; }
 #search-history-list button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+
+.member-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.member-row .member-actions button { margin-left: 0; }
+.project-settings h3 { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
+.group-panel .member-row strong { flex: 0 1 auto; }
+.groups-page .projects .project p { overflow-wrap: anywhere; }

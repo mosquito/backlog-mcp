@@ -85,6 +85,8 @@ export function route(href = location.href) {
   if (params.get("view") === "tasks") return { kind: "tasks", project: params.get("project") || "", params };
   if (params.get("view") === "stats") return { kind: "stats", project: params.get("project") || "", params };
   if (params.get("view") === "assigned") return { kind: "assigned", params };
+  if (params.get("view") === "groups")
+    return { kind: "groups", group: params.get("group") || "", params };
   if (params.get("view") === "new") return { kind: "new", params };
   if (params.get("view") === "settings" && params.get("project"))
     return { kind: "settings", project: params.get("project"), params };

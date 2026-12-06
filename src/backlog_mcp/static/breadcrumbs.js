@@ -16,6 +16,10 @@ export function breadcrumbs(target, project) {
     case "settings":
       items.push({ label: "Settings" });
       break;
+    case "groups":
+      items.push({ label: "Groups", href: "/ui/?view=groups" });
+      if (target.group) items.push({ label: target.group });
+      break;
     case "board":
       if (target.params.get("status") === "deleted") items.push({ label: "Deleted tasks" });
       break;

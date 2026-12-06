@@ -27,6 +27,7 @@ import { scopeArgs, scopeControls } from "./scope.js";
 import { statisticsPage } from "./statistics.js";
 import { assignmentControl, assignmentsPage } from "./assignments.js";
 import { projectSettings } from "./project-settings.js";
+import { groupsPage } from "./groups.js";
 
 const content = document.querySelector("#content");
 const endpoint = document.documentElement.dataset.endpoint;
@@ -230,6 +231,8 @@ async function render() {
       page = await statisticsPage(target, actions);
     } else if (target.kind === "assigned") {
       page = await assignmentsPage(target, actions);
+    } else if (target.kind === "groups") {
+      page = await groupsPage(target, actions);
     } else if (target.kind === "settings") {
       selectedProject = target.project;
       page = await projectSettings(target.project, actions);
@@ -316,7 +319,8 @@ async function projects(target) {
         el("span", { "aria-current": "page" }, "Projects"),
         link("All tasks", "/ui/?view=tasks"),
         link("My assignments", "/ui/?view=assigned"),
-        link("Statistics", "/ui/?view=stats")),
+        link("Statistics", "/ui/?view=stats"),
+        link("Groups", "/ui/?view=groups")),
       filters),
     el("div", { class: "projects" }, ...data.items.map(p => linkNode(p))));
 }

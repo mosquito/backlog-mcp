@@ -1,5 +1,6 @@
 import { editProject, addBinding } from "./project-form.js";
 import { el, button, field, select, projectRoute, modal } from "./dom.js";
+import { groupsRoute, ownedGroups } from "./groups.js";
 
 export async function projectSettings(project, actions) {
   const { call, navigate, principal, notify } = actions;
@@ -16,6 +17,7 @@ export async function projectSettings(project, actions) {
   );
   const owner = summary.project.role === "owner";
   const members = el("div", { class: "project-members" });
+  const groups = el("div", { class: "project-groups" });
   const bindings = el("div", { class: "project-bindings" });
   let disposed = false;
   function show(data) {
@@ -27,10 +29,39 @@ export async function projectSettings(project, actions) {
           { class: "member-row" },
           el("strong", {}, member.principal),
           el("span", { class: "tag" }, member.role),
-          owner && member.role !== "owner" ? button("Change role", () => share(member)) : null,
+          owner && member.role !== "owner"
+            ? el(
+                "span",
+                { class: "member-actions" },
+                button("Change role", () => share(member)),
+                button("Remove access", () => unshare(member.principal)),
+              )
+            : null,
         ),
       ),
     );
+    if (!members.childElementCount)
+      members.append(el("p", { class: "muted" }, "No people have direct access."));
+    groups.replaceChildren(
+      ...(data.groups || []).map((group) =>
+        el(
+          "div",
+          { class: "member-row" },
+          el("a", { href: groupsRoute(group.name) }, el("strong", {}, group.name)),
+          el("span", { class: "tag" }, group.role),
+          owner
+            ? el(
+                "span",
+                { class: "member-actions" },
+                button("Change role", () => share({ principal: group.name, role: group.role })),
+                button("Remove access", () => unshare(group.name)),
+              )
+            : null,
+        ),
+      ),
+    );
+    if (!groups.childElementCount)
+      groups.append(el("p", { class: "muted" }, "No groups have access."));
     bindings.replaceChildren(
       ...(data.roots || []).map((binding) => {
         const colon = binding.indexOf(":");
@@ -67,15 +98,15 @@ export async function projectSettings(project, actions) {
     const username = el("input", {
       required: true,
       value: member?.principal || "",
-      placeholder: "Username or user@computer",
+      placeholder: "Username or group name",
       readOnly: Boolean(member),
     });
     const role = select(["reader", "editor"], member?.role || "reader");
     await modal({
       title: member ? "Change project role" : "Share project",
       description:
-        "Readers can view the project. Editors can change its content. The user must have an account on this server.",
-      content: [field("Principal", username), field("Role", role)],
+        "Readers can view the project. Editors can change its content. Give a user with an account on this server, or a group: every member of the group gets this role.",
+      content: [field("User or group", username), field("Role", role)],
       action: member ? "Save role" : "Grant access",
       onSubmit: async () => {
         const data = await call("project_share", {
@@ -86,6 +117,40 @@ export async function projectSettings(project, actions) {
         show(data);
       },
     });
+  }
+  async function unshare(principal) {
+    await modal({
+      title: "Remove access",
+      description: `${principal} loses direct access to ${project}. Access through a group stays.`,
+      action: "Remove access",
+      danger: true,
+      onSubmit: async () => show(await call("project_unshare", { project, principal })),
+    });
+  }
+  async function moveToGroup() {
+    let names;
+    try {
+      names = await ownedGroups(call);
+    } catch (error) {
+      notify(error);
+      return;
+    }
+    const slug = project.slice(project.lastIndexOf("/") + 1);
+    const group = names.length
+      ? select(names, names[0])
+      : el("p", { class: "muted" }, "You own no group. Create a group on the Groups page first.");
+    let moved;
+    const saved = await modal({
+      title: "Move to group",
+      description: `The group becomes the owner. Tasks, notes, comments and bindings stay. The name changes to group/${slug}, and the old name ${project} stops working: update --project and ?project= settings that use it.`,
+      content: [names.length ? field("Group", group) : group],
+      action: "Move project",
+      onSubmit: async () => {
+        if (!names.length) throw new Error("Choose a group that you own.");
+        moved = await call("project_save", { project, group: group.value });
+      },
+    });
+    if (saved && moved) navigate(projectRoute(moved.full_name, new URLSearchParams({ view: "settings" })));
   }
   function changeView(view) {
     try {
@@ -181,7 +246,10 @@ export async function projectSettings(project, actions) {
         el("h2", {}, "Members"),
         owner ? button("Share project", () => share(), "primary") : null,
       ),
+      el("h3", {}, "People"),
       members,
+      el("h3", {}, "Groups"),
+      groups,
       owner ? null : el("p", { class: "muted" }, "Only the project owner can manage access."),
     ),
     el(
@@ -213,7 +281,13 @@ export async function projectSettings(project, actions) {
             { class: "muted" },
             "Archiving keeps tasks and notes. Deletion permanently removes the project and all its tasks and notes.",
           ),
-          el("div", { class: "row" }, archive, owner ? remove : null),
+          el(
+            "div",
+            { class: "row" },
+            archive,
+            owner ? button("Move to group", () => moveToGroup()) : null,
+            owner ? remove : null,
+          ),
         )
       : null,
   );
