@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
-import re
 import sqlite3
 import time
 from hashlib import sha256
 from pathlib import Path
 
 import aiosqlite
+
+from backlog_mcp.db.migrations import candidates
 
 from .transaction import Transaction
 
@@ -20,22 +21,6 @@ from .transaction import Transaction
 MIGRATIONS = Path(__file__).with_name("migrations")
 APPLICATION_ID = 1112296275
 log = logging.getLogger(__name__)
-
-
-def candidates(directory: Path) -> dict[Path, str]:
-    """Collect migration paths and SHA-256 hashes."""
-    files: dict[Path, str] = {}
-    versions: set[int] = set()
-    for path in directory.glob("*.sql"):
-        match = re.fullmatch(r"(\d{4})-[a-z0-9-]+\.sql", path.name)
-        if match is None:
-            raise ValueError(f"invalid migration filename: {path.name}")
-        version = int(match[1])
-        if version in versions:
-            raise ValueError(f"duplicate migration number: {version:04d}")
-        versions.add(version)
-        files[path] = sha256(path.read_bytes()).hexdigest()
-    return files
 
 
 async def applied(connection: aiosqlite.Connection, directory: Path) -> dict[Path, str]:

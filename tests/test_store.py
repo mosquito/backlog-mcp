@@ -258,6 +258,7 @@ async def test_listing_orders_open_tasks_by_priority(store: Backlog) -> None:
     assert [item.id for item in paged] == [done.id]
 
 
+@pytest.mark.text_search
 async def test_search_is_local_by_default_and_global_on_request(store: Backlog) -> None:
     here = await register(store, "here", Path("/tmp/here"))
     there = await register(store, "there", Path("/tmp/there"))
@@ -301,6 +302,7 @@ async def test_search_is_local_by_default_and_global_on_request(store: Backlog) 
     assert found[0].snippet is not None and "[Token]" in found[0].snippet
 
 
+@pytest.mark.text_search
 async def test_the_index_follows_updates_and_deletions(store: Backlog) -> None:
     project = await register(store, "one", Path("/tmp/one"))
     task = await mutate(
@@ -552,6 +554,7 @@ async def test_note_listing_keeps_shared_notes_in_their_project(store: Backlog) 
     ] == [theirs.id]
 
 
+@pytest.mark.text_search
 async def test_note_search_follows_scope_and_edits(store: Backlog) -> None:
     here = await register(store, "here", Path("/tmp/here"))
     there = await register(store, "there", Path("/tmp/there"))
@@ -701,6 +704,7 @@ async def test_a_note_body_stops_at_the_limit(store: Backlog) -> None:
         )
 
 
+@pytest.mark.text_search
 async def test_project_delete_takes_everything_on_the_board(store: Backlog) -> None:
     gone = await mutate(
         scope.add_project(

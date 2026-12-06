@@ -19,6 +19,7 @@ from backlog_mcp.db import Database
 from backlog_mcp.models import Status
 
 
+@pytest.mark.text_search
 @pytest.mark.parametrize("formulations", [["needle"], ["needle", "find needle"]])
 async def test_project_access_and_search_candidates(
     backlog: Backlog, formulations: list[str]
@@ -381,6 +382,7 @@ async def test_owner_handles_are_stable_and_do_not_collide(backlog: Backlog) -> 
         assert (await scoped.lookup(project.full_name)).id == project.id
 
 
+@pytest.mark.text_search
 async def test_project_search_filters_acl_scope_and_archived_before_limit(backlog: Backlog) -> None:
     for user in ("alice", "bob"):
         await mutate(

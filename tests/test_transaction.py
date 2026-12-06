@@ -56,7 +56,10 @@ async def test_concurrent_writes_cannot_commit_another_coroutine(backlog: Backlo
     assert {task.title for task in tasks} == {f"Writer {i}" for i in range(0, 40, 2)}
     comments = await server.read_comments(connection, backlog.actor, project_id=project.id)
     assert {comment.body for comment in comments} == {f"Comment {i}" for i in range(0, 40, 2)}
-    assert not connection.in_transaction
+    # Every writer has left: the next transaction starts at once.
+    assert not backlog.transaction.lock.locked()
+    async with asyncio.timeout(1), backlog.transaction:
+        pass
 
 
 async def test_cancelled_writer_rolls_back_and_unlocks(backlog: Backlog) -> None:

@@ -1813,13 +1813,13 @@ class CLI(argclass.Parser):
     )
     timeout: float = argclass.Argument(default=120.0, help="MCP request timeout in seconds")
 
-    database: Path = argclass.Argument(
+    database: str = argclass.Argument(
         "-d",
         "--database",
-        type=Path,
+        type=str,
         default=None,
         help=(
-            "SQLite file holding every project "
+            "SQLite file or PostgreSQL URL (postgresql://...) holding every project "
             "(default: $XDG_DATA_HOME/backlog-mcp/backlog.sqlite3)"
         ),
     )

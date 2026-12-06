@@ -213,11 +213,37 @@ async def data_version(connection: Connection) -> int:
     return await engine(connection).version(connection)
 
 
+#: A database setting with one of these prefixes is a PostgreSQL connection URL.
+POSTGRES_SCHEMES = ("postgresql://", "postgres://")
+EXTRA = "PostgreSQL needs the postgres extra: install 'backlog-tiny-mcp[postgres]'"
+
+
 def connect(setting: Path | str) -> Database:
-    """The database for a database setting. The engine is chosen here, once."""
+    """The database for a database setting. The engine is chosen here, once.
+
+    A PostgreSQL URL selects PostgreSQL; any other value is the path of a SQLite file.
+    Without psycopg, a PostgreSQL URL gives a RuntimeError that names the extra.
+    """
+    text = str(setting)
+    if text.startswith(POSTGRES_SCHEMES):
+        try:
+            from .postgres import PostgresDatabase
+        except ImportError as error:
+            if (error.name or "").startswith("psycopg"):
+                raise RuntimeError(EXTRA) from error
+            raise
+        return PostgresDatabase(text)
     from .sqlite import SqliteDatabase
 
     return SqliteDatabase(Path(setting))
+
+
+def normalize(setting: Path | str) -> str:
+    """The setting as another process must receive it: a SQLite path becomes absolute."""
+    text = str(setting)
+    if text.startswith(POSTGRES_SCHEMES):
+        return text
+    return str(Path(text).expanduser().resolve())
 
 
 __all__ = (
@@ -232,4 +258,5 @@ __all__ = (
     "connect",
     "data_version",
     "engine",
+    "normalize",
 )

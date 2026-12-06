@@ -1,9 +1,13 @@
+import asyncio
 import os
 import time
+import uuid
 from collections.abc import AsyncIterator, Iterator
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import urlsplit, urlunsplit
 
 import jwt
 import pytest
@@ -53,6 +57,8 @@ def postgres_url() -> Iterator[str]:
         image="postgres:17-alpine",
         publish=5432,
         env=("POSTGRES_USER=backlog", "POSTGRES_PASSWORD=backlog"),
+        # Test data is thrown away, so the server need not wait for the disk.
+        command=("postgres", "-c", "fsync=off", "-c", "full_page_writes=off"),
     ) as port:
         url = f"postgresql://backlog:backlog@127.0.0.1:{port}/backlog"
         wait_for_service(
@@ -61,12 +67,88 @@ def postgres_url() -> Iterator[str]:
         yield url
 
 
+def database_url(server: str, name: str) -> str:
+    return urlunsplit(urlsplit(server)._replace(path=f"/{name}"))
+
+
+@pytest.fixture(scope="session")
+def postgres_template(postgres_url: str) -> Iterator[str]:
+    """A migrated database that each PostgreSQL test copies, so that no test migrates again.
+
+    PostgreSQL copies a template only while nobody is connected to it.
+    """
+    import psycopg
+    from psycopg import sql
+
+    from backlog_mcp.db.postgres import PostgresDatabase
+
+    name = f"backlog_template_{uuid.uuid4().hex[:16]}"
+    with psycopg.connect(postgres_url, autocommit=True) as admin:
+        admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+
+    async def prepare() -> None:
+        database = PostgresDatabase(database_url(postgres_url, name))
+        connection, transaction = await database.connect()
+        try:
+            await database.migrate(connection, transaction)
+        finally:
+            await connection.close()
+
+    asyncio.run(prepare())
+    try:
+        yield name
+    finally:
+        with psycopg.connect(postgres_url, autocommit=True) as admin:
+            admin.execute(
+                sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
+            )
+
+
+def drop_database(server: str, name: str) -> None:
+    import psycopg
+    from psycopg import sql
+
+    with psycopg.connect(server, autocommit=True) as admin:
+        admin.execute(
+            sql.SQL("DROP DATABASE IF EXISTS {} WITH (FORCE)").format(sql.Identifier(name))
+        )
+
+
+@pytest.fixture(scope="session")
+def postgres_dropper() -> Iterator[ThreadPoolExecutor]:
+    """Drop the test databases in the background, so that no test waits for it."""
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="drop-database") as dropper:
+        yield dropper
+
+
 @pytest.fixture
-def db_setting(engine: str, tmp_path: Path) -> str:
-    """The database setting of a database that belongs to this test only."""
+def db_setting(engine: str, tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[str]:
+    """The database setting of a database that belongs to this test only.
+
+    On PostgreSQL, each test gets a new database on the session server.
+    """
     if engine == "sqlite":
-        return str(tmp_path / "backlog.sqlite3")
-    pytest.skip("the PostgreSQL engine is not implemented yet")
+        yield str(tmp_path / "backlog.sqlite3")
+        return
+    if request.node.get_closest_marker("text_search"):
+        pytest.skip("PostgreSQL text search comes with the trigram search task")
+    import psycopg
+    from psycopg import sql
+
+    server = request.getfixturevalue("postgres_url")
+    template = request.getfixturevalue("postgres_template")
+    dropper = request.getfixturevalue("postgres_dropper")
+    name = f"backlog_test_{uuid.uuid4().hex[:16]}"
+    with psycopg.connect(server, autocommit=True) as admin:
+        admin.execute(
+            sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
+                sql.Identifier(name), sql.Identifier(template)
+            )
+        )
+    try:
+        yield database_url(server, name)
+    finally:
+        dropper.submit(drop_database, server, name)
 
 
 @pytest.fixture

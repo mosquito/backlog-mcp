@@ -22,7 +22,8 @@ async def mutate[T](operation: Awaitable[T], transaction: Transaction) -> T:
 class External:
     """Another client of the test database. It commits each statement, as another process does.
 
-    Use `?` placeholders and portable SQL.
+    Use `?` placeholders and portable SQL. On PostgreSQL, a statement that is not a read also
+    increments the change counter, as a write of another backlog node does.
     """
 
     def __init__(self, engine: str, setting: str) -> None:
@@ -30,20 +31,35 @@ class External:
         self.setting = setting
 
     def exists(self) -> bool:
-        """True when the database exists, so a command has created it."""
-        if self.engine != "sqlite":
-            pytest.fail(f"no external client for the {self.engine} engine")
-        return Path(self.setting).exists()
+        """True when a command has created the database."""
+        if self.engine == "sqlite":
+            return Path(self.setting).exists()
+        [(found,)] = self.execute("SELECT to_regclass('migrations') IS NOT NULL")
+        return bool(found)
 
     def execute(self, sql: str, parameters: Sequence[Any] = ()) -> list[tuple[Any, ...]]:
-        if self.engine != "sqlite":
-            pytest.fail(f"no external client for the {self.engine} engine")
-        with closing(sqlite3.connect(self.setting)) as connection, connection:
-            return connection.execute(sql, parameters).fetchall()
+        if self.engine == "sqlite":
+            with closing(sqlite3.connect(self.setting)) as connection, connection:
+                return connection.execute(sql, parameters).fetchall()
+        import psycopg
+
+        with psycopg.connect(self.setting) as connection:
+            cursor = connection.execute(sql.replace("?", "%s"), parameters)  # type: ignore[arg-type]
+            found = [tuple(row) for row in cursor.fetchall()] if cursor.description else []
+            if not sql.lstrip().upper().startswith(("SELECT", "EXPLAIN")):
+                # A backlog node increments the change counter with each write.
+                connection.execute("UPDATE backlog_revision SET value = value + 1")
+            return found
 
 
 @contextmanager
-def docker(*, image: str, publish: int, **options: str | tuple[str, ...]) -> Iterator[int]:
+def docker(
+    *,
+    image: str,
+    publish: int,
+    command: tuple[str, ...] = (),
+    **options: str | tuple[str, ...],
+) -> Iterator[int]:
     """Run a test container and yield its local TCP port. Skip the test when Docker fails."""
     name = f"backlog-test-{uuid.uuid4().hex}"
 
@@ -73,6 +89,7 @@ def docker(*, image: str, publish: int, **options: str | tuple[str, ...]) -> Ite
             f"127.0.0.1::{publish}",
             *flags,
             image,
+            *command,
             timeout=120,
         )
         started = True

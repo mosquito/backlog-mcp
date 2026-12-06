@@ -27,6 +27,7 @@ async def test_all_comments_are_returned_without_changing_description(client: Ba
     assert "comments" not in (await call(client, "task_list", full=True))["items"][0]
 
 
+@pytest.mark.text_search
 async def test_comment_search_has_separate_content_and_follows_task_scope(backlog: Backlog) -> None:
     project, _ = await backlog.current()
     task = await mutate(
@@ -108,6 +109,7 @@ async def test_comment_search_has_separate_content_and_follows_task_scope(backlo
     ).count == 0
 
 
+@pytest.mark.text_search
 async def test_comments_have_independent_semantic_vectors(backlog: Backlog) -> None:
     project, _ = await backlog.current()
     task = await mutate(
@@ -147,6 +149,7 @@ async def test_comments_have_independent_semantic_vectors(backlog: Backlog) -> N
     assert refreshed.comments[0].id == later.id
 
 
+@pytest.mark.text_search
 async def test_concurrent_comments_and_status_keep_description(backlog: Backlog) -> None:
     project, _ = await backlog.current()
     task = await mutate(

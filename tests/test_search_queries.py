@@ -136,6 +136,7 @@ async def test_query_source_validation(client: BaseClient, args: dict[str, Any])
     assert result.is_error
 
 
+@pytest.mark.text_search
 async def test_mixed_formulations_keep_fts_first_and_echo_input(backlog: Backlog) -> None:
     await backlog.current()
     connection = await backlog.open()

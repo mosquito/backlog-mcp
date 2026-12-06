@@ -52,9 +52,12 @@ def wheel(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_wheel_has_engine_data(wheel: Path) -> None:
     names = set(zipfile.ZipFile(wheel).namelist())
-    migrations = sorted((ROOT / "src/backlog_mcp/db/sqlite/migrations").glob("*.sql"))
-    assert migrations
-    for path in [*migrations, ROOT / "src/backlog_mcp/db/sqlite/queries.sql"]:
+    files = []
+    for engine in ("sqlite", "postgres"):
+        migrations = sorted((ROOT / f"src/backlog_mcp/db/{engine}/migrations").glob("*.sql"))
+        assert migrations
+        files += [*migrations, ROOT / f"src/backlog_mcp/db/{engine}/queries.sql"]
+    for path in files:
         assert path.relative_to(ROOT / "src").as_posix() in names
 
 

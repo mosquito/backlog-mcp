@@ -11,6 +11,7 @@ from backlog_mcp.backlog import Backlog
 from backlog_mcp.models import Status
 
 
+@pytest.mark.text_search
 async def test_literal_search_skips_model_and_applies_filters(
     backlog: Backlog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -66,6 +67,7 @@ async def test_literal_search_skips_model_and_applies_filters(
             await find(query)
 
 
+@pytest.mark.text_search
 async def test_literal_search_respects_project_and_principal(backlog: Backlog) -> None:
     project, _ = await backlog.current()
     other = await backlog.create(backlog.cwd.parent / "other")
@@ -94,6 +96,7 @@ async def test_literal_search_respects_project_and_principal(backlog: Backlog) -
     assert result.count == 0
 
 
+@pytest.mark.text_search
 async def test_documented_literal_examples(backlog: Backlog) -> None:
     project, _ = await backlog.current()
     connection = await backlog.open()
@@ -179,6 +182,7 @@ def test_query_modes(query: str, text: str | None, vector: str | None) -> None:
     assert embeddings.split_query(query) == (text, vector)
 
 
+@pytest.mark.text_search
 async def test_mixed_search_routes_queries_and_merges_without_duplicates(
     backlog: Backlog, monkeypatch: pytest.MonkeyPatch
 ) -> None:

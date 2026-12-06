@@ -1,7 +1,7 @@
 # Where the data lives
 
-backlog-mcp keeps all data in one SQLite file. It reads its defaults from TOML config files,
-from the environment and from the command line.
+backlog-mcp keeps all data in one SQLite file or in one PostgreSQL database. It reads its
+defaults from TOML config files, from the environment and from the command line.
 
 ## The database
 
@@ -24,6 +24,34 @@ BACKLOG_MCP_DATABASE=~/work/backlog.sqlite3 backlog mcp
 
 The `database` key in a config file has the same effect. Give `--database` before the
 command name, because it is a global option.
+
+## PostgreSQL
+
+Several backlog servers can share one PostgreSQL database, for example the nodes of a cluster
+behind one load balancer. Install the `postgres` extra, which adds the psycopg driver:
+
+```bash
+uv tool install 'backlog-tiny-mcp[postgres]'
+```
+
+Then give a PostgreSQL URL as the database setting:
+
+```bash
+BACKLOG_MCP_DATABASE=postgresql://backlog:PASSWORD@db.example:5432/backlog backlog mcp --protocol http
+```
+
+A value that starts with `postgresql://` or `postgres://` selects PostgreSQL; any other value
+is the path of a SQLite file. Without the extra, a PostgreSQL URL stops the start-up with a
+message that names the extra. The logs show the URL without the password.
+
+The database must be empty, or one that backlog-mcp has created. On the first start, the
+server creates its tables; MCP sessions and notification events live in the same database.
+Each server keeps the vector index for semantic search in memory. A write through one server
+increments a change counter in the database, so the next search on another server reads the
+change. A change made with SQL outside backlog-mcp does not increment the counter, and the
+other servers do not see it in semantic search until they restart.
+
+Quoted text search is not available on PostgreSQL yet.
 
 ## Config files
 

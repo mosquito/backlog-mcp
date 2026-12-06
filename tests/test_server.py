@@ -276,6 +276,7 @@ async def test_move_preserves_task_and_changes_project_counts(client: BaseClient
     assert history["items"][0]["body"] == f"Moved: {task['project']} → {other['full_name']}"
 
 
+@pytest.mark.text_search
 async def test_search_prefixes_closed_tasks_and_updated_index(client: BaseClient) -> None:
     task = await call(
         client,
@@ -568,6 +569,7 @@ async def test_notes_save_replace_rename_and_append(client: BaseClient) -> None:
     assert (await call(client, "stats"))["memory"] == 1
 
 
+@pytest.mark.text_search
 async def test_search_covers_tasks_and_notes_together(client: BaseClient) -> None:
     task = await call(client, "task_add", title="Move the dev vm", status="done")
     saved = await call(client, "memory_save", title="dev vm", body="host: vm-3.internal")
@@ -587,6 +589,7 @@ async def test_search_covers_tasks_and_notes_together(client: BaseClient) -> Non
     assert (await call(client, "search", query=['"port"']))["memory"][0]["id"] == saved["id"]
 
 
+@pytest.mark.text_search
 async def test_shared_notes_stay_in_their_project(client: BaseClient) -> None:
     other = await call(client, "project_save", root="../other", name="Other")
     theirs = await call(
@@ -759,6 +762,7 @@ async def test_note_delete_without_elicitation(client: BaseClient, backlog: Back
     assert await operations.read_note(await backlog.open(), backlog.actor, saved["id"]) is None
 
 
+@pytest.mark.text_search
 async def test_search_separates_quoted_text_and_vector_matches(client: BaseClient) -> None:
     lexical = await call(client, "task_add", title="Password rotation", body="Rotate password")
     semantic = await call(client, "task_add", title="Сбросить пароль")

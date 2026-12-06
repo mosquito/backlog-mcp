@@ -17,6 +17,7 @@ from helpers import External, mutate
 from backlog_mcp import embeddings
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.db import connect as connect_database
 from backlog_mcp.httpd import application
 from backlog_mcp.models import Status
 from backlog_mcp.server import registry
@@ -460,11 +461,35 @@ async def test_next_search_sees_a_write_of_another_connection(
     [(task_id,)] = external.execute(
         "INSERT INTO tasks (project_id, title, body, status, priority, tags, created_at, "
         "updated_at, created_principal, created_computer, updated_principal, updated_computer) "
-        "VALUES (?, ?, '', 'todo', 'normal', '', 1, 1, ?, 'other', ?, 'other') RETURNING id",
+        "VALUES (?, ?, '', 'todo', 2, '', 1, 1, ?, 'other', ?, 'other') RETURNING id",
         (project.id, "Rotate the signing keys", backlog.principal, backlog.principal),
     )
     found = await embeddings.search(query, backlog, connection, backlog.transaction)
     assert [task.id for task in found.tasks] == [task_id]
+
+
+async def test_a_task_written_on_one_node_is_found_on_another(
+    backlog: Backlog, db_setting: str
+) -> None:
+    """Two nodes share one database; each keeps its own vector index in memory."""
+    await backlog.current()
+    writer = Backlog(connect_database(db_setting), principal=backlog.principal, computer="node-a")
+    try:
+        here = await backlog.open()
+        query = embeddings.Search(query=["rotate the signing keys"], all_projects=True)
+        assert (await embeddings.search(query, backlog, here, backlog.transaction)).tasks == []
+        task = await operations.task_add(
+            operations.AddTask(
+                title="Rotate the signing keys", project=(await backlog.current())[0].full_name
+            ),
+            writer,
+            await writer.open(),
+            writer.transaction,
+        )
+        found = await embeddings.search(query, backlog, here, backlog.transaction)
+        assert [item.id for item in found.tasks] == [task.id]
+    finally:
+        await writer.close()
 
 
 async def test_search_waits_for_a_rebuild_and_keeps_writes_made_during_it(
