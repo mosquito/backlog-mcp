@@ -1,0 +1,438 @@
+{
+  "description": "Quoted text search: one example per rule. The engine tests of SQLite and PostgreSQL read this file. Records are named by their key; 'expect' lists the keys that match, 'first' names the key that must come first, 'error' is a part of the error text.",
+  "tasks": {
+    "refresh": {
+      "title": "Refresh token rotation",
+      "body": "Rotate the refresh token every hour.",
+      "tags": "auth,security",
+      "updated_at": 1
+    },
+    "access": {
+      "title": "Восстановить доступ",
+      "body": "Пользователь потерял ДОСТУП к аккаунту.",
+      "tags": "auth",
+      "updated_at": 2
+    },
+    "cafe": {
+      "title": "Café menu",
+      "body": "Crème brûlée and coffee.",
+      "tags": "",
+      "updated_at": 3
+    },
+    "reset": {
+      "title": "Password reset",
+      "body": "Reset the password by email; the legacy flow is removed.",
+      "tags": "legacy",
+      "updated_at": 4
+    },
+    "authorization": {
+      "title": "Authorization server",
+      "body": "OAuth2 authorization code flow.",
+      "tags": "auth",
+      "updated_at": 5
+    },
+    "tree": {
+      "title": "Ёлка",
+      "body": "Новогодняя ёлка во дворе.",
+      "tags": "",
+      "updated_at": 6
+    },
+    "quote": {
+      "title": "Quote handling",
+      "body": "Say \"hello\" now.",
+      "tags": "",
+      "updated_at": 7
+    },
+    "percent": {
+      "title": "100% done",
+      "body": "Use a_b names.",
+      "tags": "",
+      "updated_at": 8
+    }
+  },
+  "memory": {
+    "vm": {
+      "title": "Dev VM",
+      "body": "Host vm-3.internal, port 2222.",
+      "tags": "infra"
+    }
+  },
+  "comments": {
+    "note": {
+      "task": "reset",
+      "body": "Checked the reset link on staging."
+    }
+  },
+  "projects": {
+    "web": {
+      "slug": "web-console",
+      "name": "Web console",
+      "description": "Browser interface"
+    }
+  },
+  "cases": [
+    {
+      "rule": "substring, case ignored",
+      "query": "\"token\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "refresh"
+      ]
+    },
+    {
+      "rule": "substring, case ignored",
+      "query": "\"TOKEN\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "refresh"
+      ]
+    },
+    {
+      "rule": "substring inside a word",
+      "query": "\"thori\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "authorization"
+      ]
+    },
+    {
+      "rule": "Cyrillic case",
+      "query": "\"доступ\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "access"
+      ]
+    },
+    {
+      "rule": "diacritics removed",
+      "query": "\"cafe\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "cafe"
+      ]
+    },
+    {
+      "rule": "diacritics removed in the query too",
+      "query": "\"crème\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "cafe"
+      ]
+    },
+    {
+      "rule": "ё is е",
+      "query": "\"елка\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "tree"
+      ]
+    },
+    {
+      "rule": "phrase with a space",
+      "query": "\"refresh token\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "refresh"
+      ]
+    },
+    {
+      "rule": "phrase order matters",
+      "query": "\"token refresh\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": []
+    },
+    {
+      "rule": "star after quotes is ignored",
+      "query": "\"auth\"*",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "authorization",
+        "refresh",
+        "access"
+      ],
+      "first": "authorization"
+    },
+    {
+      "rule": "ranking: title and body beat tags",
+      "query": "\"auth\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "authorization",
+        "refresh",
+        "access"
+      ],
+      "first": "authorization"
+    },
+    {
+      "rule": "adjacent expressions are AND",
+      "query": "\"auth\" \"security\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "refresh"
+      ]
+    },
+    {
+      "rule": "AND",
+      "query": "\"auth\" AND \"security\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "refresh"
+      ]
+    },
+    {
+      "rule": "OR",
+      "query": "\"token\" OR \"password\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "refresh",
+        "reset"
+      ]
+    },
+    {
+      "rule": "NOT",
+      "query": "\"auth\" NOT \"oauth\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "refresh",
+        "access"
+      ]
+    },
+    {
+      "rule": "parentheses",
+      "query": "(\"token\" OR \"password\") AND \"email\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "reset"
+      ]
+    },
+    {
+      "rule": "NOT binds tighter than AND, AND tighter than OR",
+      "query": "\"menu\" OR \"auth\" NOT \"oauth\" \"security\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "cafe",
+        "refresh"
+      ]
+    },
+    {
+      "rule": "each term may match another field",
+      "query": "\"rotation\" \"security\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "refresh"
+      ]
+    },
+    {
+      "rule": "a doubled quote is a literal quote",
+      "query": "\"say \"\"hello\"\" now\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "quote"
+      ]
+    },
+    {
+      "rule": "% is literal",
+      "query": "\"100%\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "percent"
+      ]
+    },
+    {
+      "rule": "_ is literal",
+      "query": "\"a_b\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": [
+        "percent"
+      ]
+    },
+    {
+      "rule": "_ is not a wildcard",
+      "query": "\"axb\"",
+      "kinds": [
+        "tasks"
+      ],
+      "expect": []
+    },
+    {
+      "rule": "punctuation is part of the term",
+      "query": "\"vm-3.internal\"",
+      "kinds": [
+        "memory"
+      ],
+      "expect": [
+        "vm"
+      ]
+    },
+    {
+      "rule": "memory fields: tags",
+      "query": "\"infra\"",
+      "kinds": [
+        "memory"
+      ],
+      "expect": [
+        "vm"
+      ]
+    },
+    {
+      "rule": "comment field: body",
+      "query": "\"staging\"",
+      "kinds": [
+        "comments"
+      ],
+      "expect": [
+        "note"
+      ]
+    },
+    {
+      "rule": "project fields: slug",
+      "query": "\"web-console\"",
+      "kinds": [
+        "projects"
+      ],
+      "expect": [
+        "web"
+      ]
+    },
+    {
+      "rule": "project fields: description",
+      "query": "\"browser\"",
+      "kinds": [
+        "projects"
+      ],
+      "expect": [
+        "web"
+      ]
+    },
+    {
+      "rule": "short term",
+      "query": "\"ui\"",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "at least 3 characters"
+    },
+    {
+      "rule": "short term inside an expression",
+      "query": "\"token\" OR \"ab\"",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "at least 3 characters"
+    },
+    {
+      "rule": "unterminated quote",
+      "query": "\"token",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "unterminated quote"
+    },
+    {
+      "rule": "empty quotes",
+      "query": "\"\" \"token\"",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "empty quotes"
+    },
+    {
+      "rule": "operator without operand",
+      "query": "\"token\" AND",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "operand"
+    },
+    {
+      "rule": "unbalanced parentheses",
+      "query": "(\"token\"",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "parenthes"
+    },
+    {
+      "rule": "only negative terms",
+      "query": "NOT \"token\"",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "operand"
+    },
+    {
+      "rule": "NEAR is not supported",
+      "query": "NEAR(\"refresh\" \"token\")",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "NEAR"
+    },
+    {
+      "rule": "column filters are not supported",
+      "query": "title:\"token\"",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "column filter"
+    },
+    {
+      "rule": "^ is not supported",
+      "query": "^\"token\"",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "^"
+    },
+    {
+      "rule": "+ is not supported",
+      "query": "\"refresh\" + \"token\"",
+      "kinds": [
+        "tasks"
+      ],
+      "error": "+"
+    }
+  ]
+}
