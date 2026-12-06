@@ -115,14 +115,13 @@ function groupPanel(group, me, actions, show) {
     el(
       "div",
       { class: "row spread" },
-      el("p", { class: "muted" }, `Your role: ${group.role} · ${members(group.members.length)}`),
+      el("h2", {}, "Members"),
       owner
         ? button("Add member", () => memberDialog(group.name, null, actions, show), "primary")
         : null,
     ),
     ...rows,
     owner ? null : el("p", { class: "muted" }, "Only group owners manage members."),
-    owner ? deletion(group, actions) : null,
   );
 }
 
@@ -131,7 +130,7 @@ function summary(list) {
   const names = [...list].sort(byRole).map((member) => member.principal);
   const shown = names.slice(0, 5).join(", ");
   const more = names.length > 5 ? ` and ${names.length - 5} more` : "";
-  return `${members(names.length)}: ${shown}${more}`;
+  return shown + more;
 }
 
 /** Delete a group: allowed for its owner when nobody else is in it and it owns no projects. */
@@ -154,9 +153,9 @@ function deletion(group, { call, navigate }) {
   );
   remove.disabled = !alone;
   return el(
-    "div",
-    { class: "group-deletion" },
-    remove,
+    "section",
+    { class: "panel" },
+    el("h2", {}, "Delete group"),
     el(
       "p",
       { class: "muted" },
@@ -164,6 +163,7 @@ function deletion(group, { call, navigate }) {
         ? "Move the projects of the group out of it before you delete it."
         : "Remove the other members before you delete the group.",
     ),
+    remove,
   );
 }
 
@@ -178,11 +178,15 @@ export async function groupsPage(target, actions) {
       const group = groups.find((item) => item.name === name);
       page.replaceChildren(
         el("div", { class: "eyebrow" }, "Group"),
-        el("h1", {}, name),
+        el("div", { class: "projects-heading" },
+          el("div", {}, el("h1", {}, name),
+            group ? el("p", { class: "muted" }, `Your role: ${group.role}`) : null),
+          link("All groups", groupsRoute()),
+        ),
         group
           ? groupPanel(group, me, actions, show)
           : el("p", { class: "muted" }, "You are not a member of this group."),
-        link("All groups", groupsRoute()),
+        ...(group?.role === "owner" ? [deletion(group, actions)] : []),
       );
       return;
     }
@@ -194,7 +198,7 @@ export async function groupsPage(target, actions) {
           "div",
           {},
           el("h1", {}, "Your groups"),
-          el("p", { class: "muted" }, `${groups.length} groups`),
+          el("p", { class: "muted" }, `${groups.length} ${groups.length === 1 ? "group" : "groups"}`),
         ),
         button("New group", () => createGroup(actions), "primary"),
       ),
@@ -209,6 +213,10 @@ export async function groupsPage(target, actions) {
                 el("div", { class: "eyebrow" }, group.role),
                 el("h2", {}, group.name),
                 el("p", {}, summary(group.members)),
+                el("div", { class: "row spread" },
+                  el("strong", {}, members(group.members.length)),
+                  el("span", { class: "muted" }, "Open group →"),
+                ),
               ),
             ),
           )
