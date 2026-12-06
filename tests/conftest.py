@@ -1,5 +1,6 @@
+import os
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -15,14 +16,78 @@ from aiohttp_tiny_mcp.storage.hub import MemoryHub
 from aiohttp_tiny_mcp.testing import connect
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
+from helpers import External, docker, wait_for_service
 
 from backlog_mcp.auth import BasicAuthentication, JWTAuthentication
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.db import Database
+from backlog_mcp.db import connect as connect_database
 from backlog_mcp.server import ACTIVE, registry
+
+#: Every test that needs a database runs once per engine, unless an `engine` mark limits it.
+ENGINES = ("sqlite", "postgres")
+
+
+def pytest_generate_tests(metafunc: pytest.Metafunc) -> None:
+    if "engine" not in metafunc.fixturenames:
+        return
+    marker = metafunc.definition.get_closest_marker("engine")
+    engines = marker.args if marker else ENGINES
+    unknown = set(engines) - set(ENGINES)
+    assert not unknown, f"unknown engine mark: {sorted(unknown)}"
+    metafunc.parametrize("engine", engines)
+
+
+@pytest.fixture(scope="session")
+def postgres_url() -> Iterator[str]:
+    """A PostgreSQL server for the whole session.
+
+    Use `POSTGRES_URL` when it is set; CI sets it, so a server that does not answer fails the
+    tests there. Without it, start a container through Docker, or skip when Docker is missing.
+    """
+    if url := os.environ.get("POSTGRES_URL"):
+        yield url
+        return
+    psycopg = pytest.importorskip("psycopg", reason="the postgres extra is not installed")
+    with docker(
+        image="postgres:17-alpine",
+        publish=5432,
+        env=("POSTGRES_USER=backlog", "POSTGRES_PASSWORD=backlog"),
+    ) as port:
+        url = f"postgresql://backlog:backlog@127.0.0.1:{port}/backlog"
+        wait_for_service(
+            lambda: psycopg.connect(url, connect_timeout=2).close(), psycopg.Error, "PostgreSQL"
+        )
+        yield url
 
 
 @pytest.fixture
-async def backlog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Backlog]:
+def db_setting(engine: str, tmp_path: Path) -> str:
+    """The database setting of a database that belongs to this test only."""
+    if engine == "sqlite":
+        return str(tmp_path / "backlog.sqlite3")
+    pytest.skip("the PostgreSQL engine is not implemented yet")
+
+
+@pytest.fixture
+async def db(db_setting: str) -> AsyncIterator[Database]:
+    """The database of this test, not open yet. The fixture closes it after the test."""
+    database = connect_database(db_setting)
+    try:
+        yield database
+    finally:
+        await database.close()
+
+
+@pytest.fixture
+def external(engine: str, db_setting: str) -> External:
+    return External(engine, db_setting)
+
+
+@pytest.fixture
+async def backlog(
+    db: Database, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Backlog]:
     # The global registry's notification condition must belong to this test's event loop.
     monkeypatch.setattr(registry, "hub", MemoryHub())
     root = tmp_path / "workspace"
@@ -31,7 +96,7 @@ async def backlog(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncItera
     (root / ".git").mkdir()
     # A project root must exist: the tests register `../other` as a second project.
     (tmp_path / "other").mkdir()
-    instance = Backlog(tmp_path / "backlog.sqlite3", cwd=root, computer="here")
+    instance = Backlog(db, cwd=root, computer="here")
     token = ACTIVE.set(instance)
     try:
         yield instance

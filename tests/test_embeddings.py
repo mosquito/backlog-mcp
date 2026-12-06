@@ -1,6 +1,5 @@
 import asyncio
 import json
-import sqlite3
 import threading
 from collections.abc import AsyncIterator
 from hashlib import sha256
@@ -13,7 +12,7 @@ from aiohttp.test_utils import TestServer
 from aiohttp_tiny_mcp import Client
 from aiohttp_tiny_mcp.client.base import BaseClient, ClientError
 from aiohttp_tiny_mcp.testing import connect, pick
-from helpers import mutate
+from helpers import External, mutate
 
 from backlog_mcp import embeddings
 from backlog_mcp import server as operations
@@ -323,7 +322,7 @@ async def test_index_retains_vectors_for_unchanged_text(
 
 
 async def test_results_are_read_by_id_after_ranking(
-    backlog: Backlog, monkeypatch: pytest.MonkeyPatch
+    backlog: Backlog, monkeypatch: pytest.MonkeyPatch, external: External
 ) -> None:
     project, _ = await backlog.current()
     task = await mutate(
@@ -336,8 +335,7 @@ async def test_results_are_read_by_id_after_ranking(
 
     def changed(*args: Any) -> Any:
         ids = original(*args)
-        with sqlite3.connect(backlog.database.path) as connection:
-            connection.execute("UPDATE tasks SET body = ? WHERE id = ?", ("Latest body", task.id))
+        external.execute("UPDATE tasks SET body = ? WHERE id = ?", ("Latest body", task.id))
         return ids
 
     monkeypatch.setattr(embeddings, "match_ids", changed)
@@ -388,7 +386,7 @@ async def test_empty_tick_does_not_read_or_encode(
 
 
 async def test_local_queue_and_external_refresh(
-    backlog: Backlog, monkeypatch: pytest.MonkeyPatch
+    backlog: Backlog, monkeypatch: pytest.MonkeyPatch, external: External
 ) -> None:
     project, _ = await backlog.current()
     connection = await backlog.open()
@@ -418,15 +416,13 @@ async def test_local_queue_and_external_refresh(
     assert texts == [embeddings.document(task)]
     texts.clear()
     # Service writes change data_version without changing any indexed text.
-    with sqlite3.connect(backlog.database.path) as external:
-        external.execute("CREATE TABLE service_state (id INTEGER)")
+    external.execute("CREATE TABLE service_state (id INTEGER)")
     await indexer.refresh()
     assert len(snapshots) == 1
     assert texts == []
     # An external edit must supersede an older queued local value.
     embeddings.enqueue(backlog, task)
-    with sqlite3.connect(backlog.database.path) as external:
-        external.execute("UPDATE tasks SET title = 'External task' WHERE id = ?", (task.id,))
+    external.execute("UPDATE tasks SET title = 'External task' WHERE id = ?", (task.id,))
     await indexer.refresh()
     assert len(snapshots) == 2
     assert texts == ["External task\n\n"]
@@ -462,7 +458,7 @@ async def test_startup_does_not_build_model_index(
 
 
 async def test_search_uses_old_index_during_rebuild_and_keeps_new_queue(
-    backlog: Backlog, monkeypatch: pytest.MonkeyPatch
+    backlog: Backlog, monkeypatch: pytest.MonkeyPatch, external: External
 ) -> None:
     await backlog.current()
     connection = await backlog.open()
@@ -480,8 +476,7 @@ async def test_search_uses_old_index_during_rebuild_and_keeps_new_queue(
         return original(*args, **kwargs)
 
     monkeypatch.setattr(embeddings, "build_indexes", slow)
-    with sqlite3.connect(backlog.database.path) as external:
-        external.execute("UPDATE tasks SET body = 'External body' WHERE id = ?", (task.id,))
+    external.execute("UPDATE tasks SET body = 'External body' WHERE id = ?", (task.id,))
     refresh = asyncio.create_task(indexer.refresh())
     try:
         async with asyncio.timeout(3):

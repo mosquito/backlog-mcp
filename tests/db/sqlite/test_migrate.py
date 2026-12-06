@@ -7,11 +7,16 @@ from pathlib import Path
 
 import aiosqlite
 import pytest
-from helpers import rows
 
 from backlog_mcp.backlog import Backlog
 from backlog_mcp.db.sqlite import migrate as migration
 from backlog_mcp.db.sqlite.migrate import APPLICATION_ID, MIGRATIONS, migrate
+
+pytestmark = pytest.mark.engine("sqlite")
+
+
+async def rows(connection: aiosqlite.Connection, sql: str) -> list[aiosqlite.Row]:
+    return list(await connection.execute_fetchall(sql))
 
 
 async def test_fresh_schema_and_repeat() -> None:

@@ -14,6 +14,7 @@ from aiohttp_tiny_mcp.protocol.models import CallToolResult, TextContent, TextRe
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
 from aiohttp_tiny_mcp.testing import pick
 from conftest import Credentials
+from helpers import External
 from test_server import call
 from yarl import URL
 
@@ -246,7 +247,7 @@ async def test_console_can_be_disabled(backlog: Backlog) -> None:
 
 
 async def test_serve_cleans_up_after_sigterm(
-    backlog: Backlog, monkeypatch: pytest.MonkeyPatch
+    backlog: Backlog, external: External, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     callbacks: dict[signal.Signals, Callable[[], None]] = {}
     shutdown_timeouts: list[float] = []
@@ -289,7 +290,7 @@ async def test_serve_cleans_up_after_sigterm(
     await asyncio.wait_for(task, timeout=1)
     assert shutdown_timeouts == [0.2]
     assert backlog.database.connection is None
-    assert backlog.database.path.exists()
+    assert external.execute("SELECT count(*) FROM migrations") != [(0,)]
 
 
 async def test_get_notification_stream_survives_restart(
@@ -398,7 +399,7 @@ async def test_without_accounts_the_server_asks_for_nothing(backlog: Backlog) ->
 
 @pytest.mark.parametrize("computer", ["desk", "laptop"])
 async def test_response_principal_uses_connection_computer(
-    backlog: Backlog, credentials: Credentials, computer: str
+    backlog: Backlog, external: External, credentials: Credentials, computer: str
 ) -> None:
     async with (
         TestServer(application(backlog, **credentials.options)) as server,
@@ -419,13 +420,12 @@ async def test_response_principal_uses_connection_computer(
             client, "memory_save", project=project, title="Principal regression", body="Note"
         )
         # Historical attribution can legitimately lack a computer.
-        connection = await backlog.open()
-        await connection.execute(
+        external.execute(
             "UPDATE tasks SET created_computer = 'unknown', updated_computer = 'unknown' "
             "WHERE id = ?",
             (task["id"],),
         )
-        await connection.commit()
+        connection = await backlog.open()
         other = backlog.view(computer="other", principal="user")
         await other.save(connection, backlog.transaction, reference=project, root="/srv/work")
         for scope in (

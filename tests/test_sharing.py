@@ -1,13 +1,12 @@
 """Project membership applies to storage, search and HTTP notifications."""
 
 import asyncio
-import sqlite3
 from pathlib import Path
 from typing import Any
 
 import pytest
 from aiohttp.test_utils import TestServer
-from helpers import mutate, rows
+from helpers import External, mutate
 from test_events import call, collect
 from test_tenants import account
 
@@ -16,6 +15,7 @@ from backlog_mcp import embeddings, httpd
 from backlog_mcp import server as operations
 from backlog_mcp.auth import user_identity
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.db import Database
 from backlog_mcp.models import Status
 
 
@@ -214,7 +214,7 @@ async def test_project_access_and_search_candidates(
         await mutate(scope.delete_project(await bob.open(), bob.actor, shared.id), bob.transaction)
 
 
-async def test_sharing_tools_and_member_notifications(backlog: Backlog) -> None:
+async def test_sharing_tools_and_member_notifications(backlog: Backlog, external: External) -> None:
     async with (
         TestServer(httpd.application(backlog, basic=["alice:password", "bob:password"])) as server,
         account(server, "alice") as alice,
@@ -246,25 +246,22 @@ async def test_sharing_tools_and_member_notifications(backlog: Backlog) -> None:
         comment = await call(alice, "task_comment_add", task_id=task["id"], body="Written by Alice")
         assert comment["principal"] == f"alice@{backlog.computer}"
         assert "computer" not in comment
-        tables = await rows(
-            await backlog.open(), "SELECT name FROM sqlite_master WHERE type='table'"
-        )
-        assert {"mcp_sessions", "mcp_events", "projects"} <= {row[0] for row in tables}
+        # Protocol state lives in the application database.
+        for table in ("mcp_sessions", "mcp_events", "projects"):
+            external.execute(f"SELECT count(*) FROM {table}")
 
 
-async def test_old_database_is_refused_and_left_intact(tmp_path: Path) -> None:
-    path = tmp_path / "old.sqlite3"
-    with sqlite3.connect(path) as connection:
-        connection.execute("CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT)")
-        connection.execute("INSERT INTO projects VALUES (1, 'Keep me')")
-        connection.execute("PRAGMA user_version=6")
-    store = Backlog(path)
+@pytest.mark.engine("sqlite")
+async def test_old_database_is_refused_and_left_intact(db: Database, external: External) -> None:
+    external.execute("CREATE TABLE projects(id INTEGER PRIMARY KEY, name TEXT)")
+    external.execute("INSERT INTO projects VALUES (1, 'Keep me')")
+    external.execute("PRAGMA user_version=6")
+    store = Backlog(db)
     with pytest.raises(ValueError, match="Unsupported database schema"):
         await store.open()
     assert store.database.connection is None
-    with sqlite3.connect(path) as connection:
-        assert connection.execute("SELECT * FROM projects").fetchall() == [(1, "Keep me")]
-        assert connection.execute("PRAGMA user_version").fetchone() == (6,)
+    assert external.execute("SELECT * FROM projects") == [(1, "Keep me")]
+    assert external.execute("PRAGMA user_version") == [(6,)]
 
 
 async def test_same_slugs_are_private_and_shared_ids_are_unambiguous(backlog: Backlog) -> None:
@@ -491,7 +488,9 @@ async def test_project_search_filters_acl_scope_and_archived_before_limit(backlo
     assert await operations.search_projects(await bob.open(), bob.actor, "orchestration") == []
 
 
-async def test_background_index_follows_access_and_project_deletion(backlog: Backlog) -> None:
+async def test_background_index_follows_access_and_project_deletion(
+    backlog: Backlog, external: External
+) -> None:
     project, _ = await backlog.current()
     connection = await backlog.open()
     await mutate(
@@ -516,11 +515,10 @@ async def test_background_index_follows_access_and_project_deletion(backlog: Bac
     await indexer.refresh()
     assert task.id in indexer.states[bob.principal].indexes[0].ids
     # Even before the next refresh, revoked access must filter the old vectors.
-    with sqlite3.connect(backlog.database.path) as external:
-        external.execute(
-            "DELETE FROM project_members WHERE project_id = ? AND principal = ?",
-            (project.id, bob.principal),
-        )
+    external.execute(
+        "DELETE FROM project_members WHERE project_id = ? AND principal = ?",
+        (project.id, bob.principal),
+    )
     result = await embeddings.search(
         embeddings.Search(query=["credentials"], all_computers=True, min_score=-1),
         bob,

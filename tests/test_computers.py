@@ -12,6 +12,7 @@ from backlog_mcp import backlog as scope
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog, UnknownProject
 from backlog_mcp.computer import PATTERN, check, hostname
+from backlog_mcp.db import Database
 from backlog_mcp.models import Origin
 
 
@@ -25,9 +26,9 @@ def test_computer_names_are_one_plain_word() -> None:
 
 
 def test_computer_defaults_to_current_hostname(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, db_setting: str
 ) -> None:
-    database = tmp_path / "backlog.sqlite3"
+    database = db_setting
     monkeypatch.setattr("backlog_mcp.backlog.hostname", lambda: "first-host")
     assert Backlog(database).computer == "first-host"
     monkeypatch.setattr("backlog_mcp.backlog.hostname", lambda: "renamed-host")
@@ -36,8 +37,8 @@ def test_computer_defaults_to_current_hostname(
     assert not list(tmp_path.iterdir())
 
 
-async def test_one_project_has_roots_on_several_computers(tmp_path: Path) -> None:
-    store = Backlog(tmp_path / "backlog.sqlite3", computer="desk")
+async def test_one_project_has_roots_on_several_computers(tmp_path: Path, db: Database) -> None:
+    store = Backlog(db, computer="desk")
     root = "/home/me/work"
     one = await mutate(
         scope.add_project(
@@ -139,10 +140,12 @@ async def test_one_project_has_roots_on_several_computers(tmp_path: Path) -> Non
     await store.close()
 
 
-async def test_a_view_of_another_computer_never_touches_this_file_system(tmp_path: Path) -> None:
+async def test_a_view_of_another_computer_never_touches_this_file_system(
+    tmp_path: Path, db: Database
+) -> None:
     root = tmp_path / "work"
     (root / ".git").mkdir(parents=True)
-    backlog = Backlog(tmp_path / "backlog.sqlite3", cwd=root, computer="desk")
+    backlog = Backlog(db, cwd=root, computer="desk")
     local, _ = await backlog.current()
     assert local.roots[0].computer == "desk"
 

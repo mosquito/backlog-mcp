@@ -6,7 +6,7 @@ import pytest
 from aiohttp_tiny_mcp.client.base import BaseClient
 from aiohttp_tiny_mcp.protocol.models import CallToolResult, TextContent, TextResourceContents
 from aiohttp_tiny_mcp.testing import connect
-from helpers import mutate
+from helpers import External, mutate
 
 from backlog_mcp import backlog as scope
 from backlog_mcp import server as operations
@@ -874,15 +874,13 @@ async def test_whoami_does_not_create_a_project(client: BaseClient, backlog: Bac
 
 
 async def test_output_formats_principals_roots_and_seconds(
-    client: BaseClient, backlog: Backlog
+    client: BaseClient, backlog: Backlog, external: External
 ) -> None:
     task = await call(client, "task_add", title="Rounded timestamps")
-    connection = await backlog.open()
-    await connection.execute(
+    external.execute(
         "UPDATE tasks SET created_at=?, updated_at=? WHERE id=?",
         (1700000000.4, 1700000001.6, task["id"]),
     )
-    await connection.commit()
     shown = await call(client, "task_get", id=task["id"])
     assert shown["created_at"] == 1700000000 and type(shown["created_at"]) is int
     assert shown["updated_at"] == 1700000002 and type(shown["updated_at"]) is int
@@ -960,7 +958,7 @@ def test_published_output_schemas_describe_serialized_results() -> None:
 
 
 async def test_closed_timestamps_round_only_in_public_output(
-    client: BaseClient, backlog: Backlog
+    client: BaseClient, backlog: Backlog, external: External
 ) -> None:
     tasks = [
         await call(client, "task_add", title=f"Fractional closure {index}", status="done")
@@ -969,11 +967,10 @@ async def test_closed_timestamps_round_only_in_public_output(
     stamps = [1700000000.6, 1700000000.8]
     connection = await backlog.open()
     for task, stamp in zip(tasks, stamps, strict=True):
-        await connection.execute(
+        external.execute(
             "UPDATE tasks SET closed_at = ?, updated_at = ? WHERE id = ?",
             (stamp, stamp, task["id"]),
         )
-    await connection.commit()
     for full in (False, True):
         listed = await call(client, "task_list", status=["done"], order="recent", full=full)
         assert [item["id"] for item in listed["items"]] == [t["id"] for t in reversed(tasks)]

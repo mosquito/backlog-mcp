@@ -12,6 +12,7 @@ from pathlib import Path
 import argclass
 import bcrypt
 import pytest
+from helpers import External
 from yarl import URL
 
 from backlog_mcp import cli, render
@@ -36,16 +37,18 @@ def assert_hashed_accounts(values: Sequence[str], expected: Sequence[tuple[str, 
 class Runner:
     """Calls `main` with the paths of one temporary workspace already filled in."""
 
-    def __init__(self, root: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    def __init__(self, root: Path, capsys: pytest.CaptureFixture[str], external: External) -> None:
         self.root = root
         self.capsys = capsys
-        self.database = root.parent / "backlog.sqlite3"
+        #: The database of this test: the commands open it by its setting.
+        self.database = external
+        self.setting = external.setting
 
     def __call__(self, *argv: str) -> tuple[int, str]:
         code = cli.main(
             [
                 "--database",
-                str(self.database),
+                self.setting,
                 "--root",
                 str(self.root),
                 *argv,
@@ -57,7 +60,10 @@ class Runner:
 
 @pytest.fixture
 def run(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+    monkeypatch: pytest.MonkeyPatch,
+    external: External,
 ) -> Iterator[Runner]:
     root = tmp_path / "workspace"
     (root / ".git").mkdir(parents=True)
@@ -75,7 +81,7 @@ def run(
     for output in (render.console, render.errors):
         monkeypatch.setattr(output, "size", (120, 40))
     monkeypatch.setenv("USER", "stdio-user")
-    yield Runner(root, capsys)
+    yield Runner(root, capsys, external)
 
 
 def test_task_link_commands(run: Runner) -> None:
@@ -446,7 +452,7 @@ def test_generate_config_writes_the_global_options_and_reads_back(
     text = target.read_text()
     loaded = tomllib.loads(text)
     assert loaded["log_level"] == "debug"
-    assert loaded["database"] == str(run.database)
+    assert loaded["database"] == run.setting
     assert "state" not in loaded
     #: The subcommand was not parsed yet: its table holds commented-out defaults only.
     assert loaded["mcp"] == {"http": {}, "auth": {"jwt": {}}}
@@ -788,7 +794,7 @@ def test_hash_password_uses_secure_prompts_and_needs_no_database_or_connection(
     code = cli.main(
         [
             "--database",
-            str(run.database),
+            run.setting,
             "--url",
             "https://unreachable.example/mcp",
             command,
@@ -818,7 +824,7 @@ def test_hash_password_rejects_invalid_credentials_without_printing_them(
         return password if kwargs.get("password") else username
 
     monkeypatch.setattr(cli.Prompt, "ask", ask)
-    code = cli.main(["--database", str(run.database), "hash-password"])
+    code = cli.main(["--database", run.setting, "hash-password"])
     output = run.capsys.readouterr()
     assert code == 1
     assert output.out == ""
@@ -835,7 +841,7 @@ def test_hash_password_can_be_cancelled_without_output(
         raise KeyboardInterrupt
 
     monkeypatch.setattr(cli.Prompt, "ask", cancel)
-    assert cli.main(["--database", str(run.database), "hash-password"]) == 130
+    assert cli.main(["--database", run.setting, "hash-password"]) == 130
     output = run.capsys.readouterr()
     assert output.out == ""
     assert not run.database.exists()

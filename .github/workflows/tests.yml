@@ -11,6 +11,24 @@ env:
 jobs:
   test:
     runs-on: ubuntu-latest
+    # The suite runs once per database engine. With POSTGRES_URL set, the tests use this
+    # server and do not skip, so a PostgreSQL failure fails the job.
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: backlog
+          POSTGRES_PASSWORD: backlog
+          POSTGRES_DB: backlog
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U backlog"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 15
+    env:
+      POSTGRES_URL: postgresql://backlog:backlog@127.0.0.1:5432/backlog
     steps:
       # The model weights live in Git LFS; the semantic search tests read them.
       - uses: actions/checkout@v7

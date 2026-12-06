@@ -13,6 +13,8 @@ from aiohttp_tiny_mcp.testing import pick
 from backlog_mcp.backlog import Backlog
 from backlog_mcp.httpd import STORAGE, application
 
+pytestmark = pytest.mark.engine("sqlite")
+
 
 async def test_http_opens_one_connection(backlog: Backlog) -> None:
     with patch.object(aiosqlite, "connect", wraps=aiosqlite.connect) as connect:

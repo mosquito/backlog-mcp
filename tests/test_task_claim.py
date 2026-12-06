@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 from aiohttp_tiny_mcp.client.base import BaseClient
-from helpers import mutate
+from helpers import External, mutate
 from pydantic import ValidationError
 from test_server import call, resource
 
@@ -11,7 +11,7 @@ from backlog_mcp import backlog as scope
 from backlog_mcp import server
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog
-from backlog_mcp.db import IntegrityError
+from backlog_mcp.db import IntegrityError, connect
 from backlog_mcp.models import Status
 from backlog_mcp.names import principal_label
 from backlog_mcp.records import AssignmentConflict
@@ -247,12 +247,12 @@ async def test_escaped_principal_label(backlog: Backlog) -> None:
 
 @pytest.mark.parametrize("different_computers", [False, True])
 async def test_five_connections_have_one_winner(
-    backlog: Backlog, different_computers: bool
+    backlog: Backlog, different_computers: bool, db_setting: str
 ) -> None:
     task = await new_task(backlog)
     stores = [
         Backlog(
-            backlog.database.path,
+            connect(db_setting),
             principal=backlog.principal,
             computer=f"pc-{i}" if different_computers else "here",
         )
@@ -291,12 +291,12 @@ async def test_five_connections_have_one_winner(
         await asyncio.gather(*(store.close() for store in stores))
 
 
-async def test_history_failure_rolls_back_assignment(backlog: Backlog) -> None:
+@pytest.mark.engine("sqlite")
+async def test_history_failure_rolls_back_assignment(backlog: Backlog, external: External) -> None:
     task = await new_task(backlog)
     store = backlog
     before = await operations.read_task(await store.open(), store.actor, task)
-    connection = await store.open()
-    await connection.execute(
+    external.execute(
         "CREATE TRIGGER fail_claim BEFORE INSERT ON task_comments "
         "BEGIN SELECT RAISE(ABORT, 'history failed'); END"
     )
@@ -413,7 +413,8 @@ async def test_notifications_only_follow_committed_changes(
     assert len(events) == 1
 
 
-async def test_assignment_prefixes_access_and_index(backlog: Backlog) -> None:
+@pytest.mark.engine("sqlite")
+async def test_assignment_prefixes_access_and_index(backlog: Backlog, external: External) -> None:
     from backlog_mcp.db.sqlite import QUERIES
     from backlog_mcp.records import assignment_pattern
 
@@ -478,13 +479,12 @@ async def test_assignment_prefixes_access_and_index(backlog: Backlog) -> None:
     assert len(await operations.assigned_tasks(await reader.open(), reader.actor, "")) == 3
     assert await operations.count_assigned(await reader.open(), reader.actor, "") == 3
     # Check the actual aiosql queries, including literal wildcard escaping.
-    connection = await store.open()
     for query, extra in (
         (QUERIES.assigned_tasks, {"limit": 50, "offset": 0}),
         (QUERIES.count_assigned, {}),
     ):
         prefix = assignment(store, "agent_")
-        plan = await connection.execute_fetchall(
+        plan = external.execute(
             "EXPLAIN QUERY PLAN " + query.sql,
             {
                 "prefix": prefix,

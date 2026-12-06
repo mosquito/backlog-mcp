@@ -9,7 +9,7 @@ from helpers import mutate
 from backlog_mcp import backlog as scope
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog
-from backlog_mcp.db import IntegrityError
+from backlog_mcp.db import Database, IntegrityError, connect
 from backlog_mcp.models import Priority, Status
 from backlog_mcp.records import (
     NOTE_LIMIT,
@@ -22,8 +22,8 @@ from backlog_mcp.records import (
 
 
 @pytest.fixture
-async def store(tmp_path: Path) -> AsyncIterator[Backlog]:
-    instance = Backlog(tmp_path / "backlog.sqlite3")
+async def store(db: Database) -> AsyncIterator[Backlog]:
+    instance = Backlog(db)
     await instance.open()
     try:
         yield instance
@@ -51,8 +51,8 @@ def test_match_query_keeps_operators_out() -> None:
     assert match_query('" OR *') == '"OR"*'
 
 
-async def test_reopening_keeps_the_schema_and_the_rows(tmp_path: Path) -> None:
-    store = Backlog(tmp_path / "backlog.sqlite3")
+async def test_reopening_keeps_the_schema_and_the_rows(tmp_path: Path, db_setting: str) -> None:
+    store = Backlog(connect(db_setting))
     project = await register(store, "one", tmp_path / "one")
     await mutate(
         operations.add_task(
@@ -62,18 +62,13 @@ async def test_reopening_keeps_the_schema_and_the_rows(tmp_path: Path) -> None:
     )
     await store.close()
 
-    again = Backlog(tmp_path / "backlog.sqlite3")
-    connection = await again.open()
-    async with connection.execute("PRAGMA application_id") as cursor:
-        row = await cursor.fetchone()
-    assert row is not None and row[0] > 0
+    again = Backlog(connect(db_setting))
     assert (await operations.count_tasks(await again.open(), again.actor)) == 1
     await again.close()
 
 
-async def test_project_language_persists_and_can_be_cleared(tmp_path: Path) -> None:
-    path = tmp_path / "backlog.sqlite3"
-    store = Backlog(path)
+async def test_project_language_persists_and_can_be_cleared(db_setting: str) -> None:
+    store = Backlog(connect(db_setting))
     project = await mutate(
         scope.add_project(
             await store.open(),
@@ -89,7 +84,7 @@ async def test_project_language_persists_and_can_be_cleared(tmp_path: Path) -> N
     assert project.preferred_language == "ru"
     await store.close()
 
-    reopened = Backlog(path)
+    reopened = Backlog(connect(db_setting))
     try:
         project = await scope.read_project(await reopened.open(), reopened.actor, project.id)
         assert project is not None and project.preferred_language == "ru"

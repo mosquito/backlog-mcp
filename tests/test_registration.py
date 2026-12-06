@@ -24,7 +24,12 @@ class TerminalInput(io.StringIO):
 
 class RegistrationRunner:
     def __init__(
-        self, backlog: Backlog, root: Path, url: str, capsys: pytest.CaptureFixture[str]
+        self,
+        backlog: Backlog,
+        db_setting: str,
+        root: Path,
+        url: str,
+        capsys: pytest.CaptureFixture[str],
     ) -> None:
         self.backlog = backlog
         self.root = root
@@ -33,7 +38,7 @@ class RegistrationRunner:
             "--url",
             url,
             "--database",
-            str(backlog.database.path),
+            db_setting,
             "--computer",
             "client",
             "--root",
@@ -50,6 +55,7 @@ class RegistrationRunner:
 async def registration(
     request: pytest.FixtureRequest,
     backlog: Backlog,
+    db_setting: str,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
@@ -61,11 +67,13 @@ async def registration(
     (root / ".git").mkdir(parents=True)
     if request.param == "http":
         async with TestServer(cli.httpd.application(backlog, console=False)) as server:
-            yield RegistrationRunner(backlog, root, str(server.make_url("/mcp")), capsys)
+            yield RegistrationRunner(
+                backlog, db_setting, root, str(server.make_url("/mcp")), capsys
+            )
     else:
         monkeypatch.setenv("USER", "stdio-user")
         backlog.principal = user_identity("stdio-user")
-        yield RegistrationRunner(backlog, root, "", capsys)
+        yield RegistrationRunner(backlog, db_setting, root, "", capsys)
 
 
 async def test_first_use_prompts_once_and_then_runs_the_command(
