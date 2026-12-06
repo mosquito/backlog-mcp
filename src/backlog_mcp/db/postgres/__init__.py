@@ -17,7 +17,7 @@ from aiohttp_tiny_mcp.storage.hub import Hub
 from aiohttp_tiny_mcp.storage.postgres import PostgresHub, PostgresSessionStore, PostgresStorage
 from aiohttp_tiny_mcp.storage.sessions import SessionStore
 from aiosql.types import SQLOperationType
-from psycopg import AsyncConnection, AsyncCursor
+from psycopg import AsyncConnection, AsyncCursor, sql
 
 from backlog_mcp.db import Connection, Database, IntegrityError, ProtocolStorage
 from backlog_mcp.db import Transaction as BaseTransaction
@@ -30,8 +30,17 @@ QUERIES = aiosql.from_path(Path(__file__).with_name("queries.sql"), "apsycopg")
 READS = frozenset(
     {SQLOperationType.SELECT, SQLOperationType.SELECT_ONE, SQLOperationType.SELECT_VALUE}
 )
+#: Tables with an identity column `id`, and tables without one.
+NUMBERED = ("projects", "tasks", "notes", "task_comments")
+UNNUMBERED = frozenset(
+    {"principals", "project_members", "project_roots", "task_links", "task_edit_claims"}
+)
 #: The change counter state of each open connection.
 REVISIONS: WeakKeyDictionary[AsyncConnection[Any], Revision] = WeakKeyDictionary()
+
+
+def name(table: str) -> sql.Identifier:
+    return sql.Identifier(table)
 
 
 class Row(tuple[Any, ...]):
@@ -157,6 +166,62 @@ class PostgresDatabase(Database):
         if isinstance(error, psycopg.errors.IntegrityError):
             return IntegrityError(str(error))
         return None
+
+    async def table_rows(self, connection: Any, table: str) -> AsyncIterator[dict[str, Any]]:
+        order = "" if table in UNNUMBERED else " ORDER BY id"
+        cursor = await connection.execute(sql.SQL("SELECT * FROM {}" + order).format(name(table)))
+        async for row in cursor:
+            yield dict(row)
+
+    async def find_row(
+        self, connection: Any, table: str, key: dict[str, Any]
+    ) -> dict[str, Any] | None:
+        query = sql.SQL("SELECT * FROM {} WHERE {}").format(
+            name(table),
+            sql.SQL(" AND ").join(
+                sql.SQL("{} = %s").format(sql.Identifier(column)) for column in key
+            ),
+        )
+        cursor = await connection.execute(query, tuple(key.values()))
+        row = await cursor.fetchone()
+        return None if row is None else dict(row)
+
+    async def table_columns(self, connection: Any, table: str) -> list[str]:
+        cursor = await connection.execute(
+            "SELECT column_name FROM information_schema.columns "
+            "WHERE table_schema = current_schema() AND table_name = %s ORDER BY ordinal_position",
+            (table,),
+        )
+        return [row[0] async for row in cursor]
+
+    async def insert_row(self, connection: Any, table: str, row: dict[str, Any]) -> None:
+        query = sql.SQL("INSERT INTO {} ({}) VALUES ({})").format(
+            name(table),
+            sql.SQL(", ").join(map(sql.Identifier, row)),
+            sql.SQL(", ").join(sql.Placeholder() * len(row)),
+        )
+        await connection.execute(query, tuple(row.values()))
+        # Other nodes must notice the restored data.
+        REVISIONS[connection].dirty = True
+
+    async def update_row(self, connection: Any, table: str, row: dict[str, Any]) -> None:
+        values = {key: value for key, value in row.items() if key != "id"}
+        query = sql.SQL("UPDATE {} SET {} WHERE id = %s").format(
+            name(table),
+            sql.SQL(", ").join(sql.SQL("{} = %s").format(sql.Identifier(key)) for key in values),
+        )
+        await connection.execute(query, (*values.values(), row["id"]))
+
+    async def restored(self, connection: Any) -> None:
+        # Restored rows keep their ids: move each identity past the largest one.
+        for table in NUMBERED:
+            await connection.execute(
+                sql.SQL(
+                    "SELECT setval(pg_get_serial_sequence(%s, 'id'), "
+                    "COALESCE((SELECT max(id) FROM {}), 0) + 1, false)"
+                ).format(name(table)),
+                (table,),
+            )
 
     def protocol(
         self, open: Callable[[], Awaitable[Connection]]

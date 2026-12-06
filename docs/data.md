@@ -79,6 +79,26 @@ process keeps one connection to the database.
 backlog-mcp uses only transaction-level advisory locks and keeps no session state, so it
 needs no other PgBouncer setting.
 
+## Dump and restore
+
+`backlog mcp db dump` writes every project, task, comment and note of the database as JSON
+Lines; `backlog mcp db restore` reads such a file into a database. Both open the database of
+`--database` directly, so no server needs to run. A file name that ends with `.gz` is gzip;
+without `-o` or `-i`, the commands use stdout and stdin.
+
+Copy a SQLite database into PostgreSQL:
+
+```bash
+backlog --database ~/.local/share/backlog-mcp/backlog.sqlite3 mcp db dump -o backlog.jsonl.gz
+backlog --database postgresql://backlog:PASSWORD@db.example/backlog mcp db restore -i backlog.jsonl.gz
+```
+
+The records keep their ids, so links and `note #id` references stay valid. A restore runs in
+one transaction. A record that the database already has with the same values is skipped, so
+the same restore can run again. A record with the same key and other values stops the
+restore, and the database stays as it was. MCP sessions and the search index are not in the
+dump: the server makes them again.
+
 ## Config files
 
 The `backlog` and `backlog-mcp` commands read these TOML files, in this order:
