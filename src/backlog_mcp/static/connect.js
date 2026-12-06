@@ -1,5 +1,6 @@
 import { agentConfig } from "./agent-config.js";
 import { loadCredentials } from "./credentials.js";
+import { TOKEN_DAYS, daysLabel, issueToken, tokenHeader } from "./agent-tokens.js";
 import { el, button, link } from "./dom.js";
 
 const form = document.querySelector("#connection-form");
@@ -134,6 +135,36 @@ if (credentials) {
 authenticationFields();
 populateAgents();
 generate();
+
+// Issue an agent token in place, with the person's own stored credentials.
+const tokenIssue = document.querySelector("#token-issue");
+const tokenDays = document.querySelector("#token-days");
+const tokenButton = document.querySelector("#token-issue-button");
+tokenDays.replaceChildren(
+  ...TOKEN_DAYS.map((days) => el("option", { value: String(days) }, daysLabel(days))),
+);
+tokenDays.value = "90";
+// An agent token cannot issue tokens, so only a person's credentials show the button.
+tokenIssue.hidden = !credentials || credentials.method !== "basic";
+tokenButton.onclick = async () => {
+  error.hidden = true;
+  tokenButton.disabled = true;
+  try {
+    const issued = await issueToken(tokenHeader(endpoint.value), computer.value.trim(), tokenDays.value);
+    method.value = "bearer";
+    authenticationFields();
+    secret.value = issued.token;
+    includeCredentials.checked = true;
+    authenticationFields();
+    generate();
+    status.textContent = `Token "${issued.name}" issued. It is in the setup below and will not be shown again.`;
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.hidden = false;
+  } finally {
+    tokenButton.disabled = false;
+  }
+};
 form.addEventListener("input", generate);
 form.onsubmit = (event) => {
   event.preventDefault();

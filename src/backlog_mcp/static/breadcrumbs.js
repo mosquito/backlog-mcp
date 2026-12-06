@@ -23,6 +23,9 @@ export function breadcrumbs(target, project) {
     case "settings":
       items.push({ label: "Settings" });
       break;
+    case "tokens":
+      items.push({ label: "Agent tokens" });
+      break;
     case "groups":
       if (target.group) items.push({ label: target.group });
       break;

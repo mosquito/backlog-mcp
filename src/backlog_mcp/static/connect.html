@@ -39,8 +39,17 @@
             ><span id="secret-label">Password</span
             ><input id="secret" type="password" autocomplete="current-password" required
           /></label>
+          <div id="token-issue" class="token-issue" hidden>
+            <label>Token lifetime<select id="token-days"></select></label>
+            <button type="button" id="token-issue-button">Issue an agent token</button>
+            <p class="muted">
+              Issues a token for this computer and puts it into the setup. It is shown only here.
+              <a href="/ui/?view=tokens">Manage agent tokens</a>
+            </p>
+          </div>
           <p class="muted connection-note">
-            Generation runs in your browser. This page does not send or save your credentials.
+            Generation runs in your browser. This page does not save your credentials; it sends
+            them only when you issue an agent token.
           </p>
           <p id="connection-error" class="error" role="alert" hidden></p>
           <button type="submit" class="primary">Generate setup</button>

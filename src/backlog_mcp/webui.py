@@ -27,6 +27,8 @@ MODULES = (
     "project-settings.js",
     "project-form.js",
     "groups.js",
+    "tokens.js",
+    "agent-tokens.js",
     "assignments.js",
     "statistics.js",
     "scope.js",
