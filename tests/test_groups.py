@@ -1,11 +1,14 @@
 """Project access through groups: a person in a group reaches the projects of the group."""
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from aiohttp import encode_basic_auth
 from aiohttp.test_utils import TestClient, TestServer
 from helpers import mutate
+from test_events import call
+from test_tenants import account
 
 from backlog_mcp import backlog as scope
 from backlog_mcp import embeddings, httpd
@@ -213,3 +216,51 @@ def test_groups_are_in_the_dump() -> None:
 
     assert backup.TABLES.index("group_members") > backup.TABLES.index("principals")
     assert Path(backup.__file__).exists()
+
+
+async def refused(client: Any, tool: str, **arguments: Any) -> str:
+    """Call a tool that must fail; return the error text."""
+    result = await client.call_tool(tool, arguments)
+    assert result.is_error, result
+    return str(result.content[0].text)
+
+
+async def test_groups_over_mcp(backlog: Backlog) -> None:
+    app = httpd.application(backlog, basic=["alice:password", "bob:password", "carol:password"])
+    async with (
+        TestServer(app) as server,
+        account(server, "alice") as alice,
+        account(server, "bob") as bob,
+        account(server, "carol") as carol,
+    ):
+        created = await call(alice, "group_create", name="team")
+        assert [(g["name"], g["role"]) for g in created["items"]] == [("team", "owner")]
+        await call(alice, "group_member_save", group="team", principal="bob", role="editor")
+        project = (await call(alice, "project_save", root="", name="Shared"))["full_name"]
+        members = await call(alice, "project_share", project=project, principal="team")
+        assert members["groups"] == [{"name": "team", "role": "reader"}]
+        assert all(item["kind"] == "user" for item in members["items"])
+        # bob reaches the project through the group, as a reader.
+        listed = await call(bob, "project_list", all_computers=True)
+        assert [item["full_name"] for item in listed["items"]] == [project]
+        assert "editor" in await refused(bob, "task_add", project=project, title="No")
+        # bob lists his groups with their members; carol has none.
+        groups = (await call(bob, "group_list"))["items"]
+        assert [(g["name"], g["role"]) for g in groups] == [("team", "editor")]
+        assert {m["principal"] for m in groups[0]["members"]} == {"alice", "bob"}
+        assert (await call(carol, "group_list"))["items"] == []
+        # Only group owners change the group; only the project owner unshares.
+        assert "owner" in await refused(bob, "group_member_save", group="team", principal="carol")
+        assert "no group" in await refused(
+            carol, "group_member_remove", group="team", principal="bob"
+        )
+        assert "owner" in await refused(bob, "project_unshare", project=project, principal="team")
+        await call(alice, "project_unshare", project=project, principal="team")
+        assert (await call(bob, "project_list", all_computers=True))["items"] == []
+        # A member can leave; the last owner cannot.
+        await call(bob, "group_member_remove", group="team", principal="bob")
+        assert (await call(bob, "group_list"))["items"] == []
+        assert "one owner" in await refused(
+            alice, "group_member_remove", group="team", principal="alice"
+        )
+        assert "taken" in await refused(carol, "group_create", name="alice")

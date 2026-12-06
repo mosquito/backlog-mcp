@@ -81,7 +81,7 @@ SELECT role FROM project_access WHERE project_id = :project_id AND principal = :
 ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'editor' THEN 1 ELSE 2 END LIMIT 1;
 
 -- name: members(project_id)
-SELECT m.principal, p.name, p.handle, m.role FROM project_members m
+SELECT m.principal, p.name, p.handle, p.kind, m.role FROM project_members m
 JOIN principals p ON p.identity = m.principal
 WHERE m.project_id = :project_id ORDER BY m.role, m.principal;
 
@@ -564,3 +564,6 @@ WHERE g.group_identity = :group_identity ORDER BY g.role, g.principal;
 SELECT p.identity, p.handle, p.name, g.role FROM group_members g
 JOIN principals p ON p.identity = g.group_identity
 WHERE g.principal = :principal ORDER BY p.handle;
+
+-- name: delete_member(project_id, principal)!
+DELETE FROM project_members WHERE project_id = :project_id AND principal = :principal;

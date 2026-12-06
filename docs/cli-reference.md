@@ -18,7 +18,8 @@ every command has a short alias, shown in parentheses in `--help`. For example,
 | --- | --- | --- |
 | `task` | `ta` | Manage tasks, links, assignments and comments |
 | `memory` | `mm` | Manage notes |
-| `projects` | `pr` | List, update and delete projects |
+| `projects` | `pr` | List, update, share and delete projects |
+| `groups` | `gr` | List and manage your groups |
 | `search` | `se` | Search projects, tasks, comments and notes |
 | `board` | `bo` | Show a project board with ready and claimed tasks |
 | `stats` | `ss` | Count open tasks, closed tasks and notes |
@@ -188,6 +189,9 @@ and `min_score` is `--min-score`. The command sends one formulation.
 | `projects` | `pr` | `--archived`, `--computer NAME`, `--all-computers` |
 | `projects update` | `pu` | `TARGET`, `--preferred-language LANG` or `--clear-preferred-language` |
 | `projects delete` | `pd` | `TARGET`, `-y`/`--yes` |
+| `projects members` | `pm` | `TARGET` |
+| `projects share` | `ps` | `TARGET PRINCIPAL`, `--role reader` or `editor` |
+| `projects unshare` | `px` | `TARGET PRINCIPAL` |
 | `board` | `bo` | `[PROJECT]`; omit it for the selected project |
 | `stats` | `ss` | Scope options |
 | `init` | `in` | `[NAME]`, `--description TEXT`, `--existing PROJECT` |
@@ -201,6 +205,11 @@ It does not translate existing tasks. Give exactly one of the two options.
 `projects delete` removes a project with every task and note on its board, and frees its
 directories for a new registration. It asks for confirmation unless `--yes` is given.
 
+`projects share` gives a user or a group access to a project; only the project owner can
+share. A group gives each of its members its project role. `projects unshare` removes the
+direct access of a user or a group, and `projects members` shows the people and the groups
+with direct access.
+
 `board` shows the project description, its directories, task counts, and the ready and
 claimed tasks. It also prints the global notes in full.
 
@@ -213,6 +222,27 @@ backlog projects --all-computers
 backlog projects update alice/my-project --preferred-language en
 backlog projects delete alice/old-project
 backlog task move 3 alice/other-project
+```
+
+## Groups
+
+| Command | Alias | Arguments and options |
+| --- | --- | --- |
+| `groups` | `gr` | Print your groups and their members |
+| `groups create` | `gc` | `NAME` |
+| `groups add` | `ga` | `GROUP MEMBER`, `--role reader`, `editor` or `owner` |
+| `groups remove` | `gx` | `GROUP MEMBER` |
+
+A group gives access to every project that it is a member of. The person who creates a group
+is its owner. Only owners add members, change roles and remove members; any member can remove
+themselves. A group keeps at least one owner. A group name is never a user name, and nobody
+can sign in with it.
+
+```bash
+backlog groups create team
+backlog groups add team bob --role editor
+backlog projects share alice/my-project team --role editor
+backlog projects unshare alice/my-project team
 ```
 
 ## Computers

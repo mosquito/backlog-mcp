@@ -24,6 +24,7 @@ import rtoml
 from aiohttp import ClientError as HTTPClientError
 from aiohttp_tiny_mcp import ClientError, elicit_accept
 from rich.prompt import Confirm, Prompt
+from rich.table import Table
 from yarl import URL
 
 from . import embeddings, httpd, paths, skills
@@ -85,6 +86,7 @@ from .render import (
     stats_view,
     task_panel,
     tasks_table,
+    titled,
     warn,
 )
 from .server import (
@@ -92,6 +94,8 @@ from .server import (
     PROJECT_CHANGED,
     TASK_CHANGED,
     VERSION,
+    Groups,
+    Members,
     bound,
     registry,
     use,
@@ -904,12 +908,138 @@ class ProjectUpdate(Command):
         return 0
 
 
+def members_table(members: Members) -> Table:
+    """People and groups with direct access to a project."""
+    table = titled("members")
+    table.add_column("kind", style="dim")
+    table.add_column("name", style="bold")
+    table.add_column("role")
+    for item in members.items:
+        table.add_row("user", item["handle"], item["role"])
+    for group in members.groups:
+        table.add_row("group", group["name"], group["role"])
+    return table
+
+
+class ProjectMembers(Command):
+    """Show the people and the groups with direct access to a project."""
+
+    target: str = argclass.Argument("target", help="Project slug, or a path inside it")
+
+    async def __call__(self) -> int:
+        found = await self.connection.call(Members, "project_members", project=self.target)
+        console.print(members_table(found))
+        return 0
+
+
+class ProjectShare(Command):
+    """Give a user or a group access to a project. Only the project owner can do it."""
+
+    target: str = argclass.Argument("target", help="Project slug, or a path inside it")
+    principal: str = argclass.Argument("principal", help="A username or a group name")
+    role: str = argclass.Argument(
+        default="reader", choices=("reader", "editor"), help="The access to give"
+    )
+
+    async def __call__(self) -> int:
+        found = await self.connection.call(
+            Members, "project_share", project=self.target, principal=self.principal, role=self.role
+        )
+        console.print(members_table(found))
+        return 0
+
+
+class ProjectUnshare(Command):
+    """Remove the direct access of a user or a group. Only the project owner can do it."""
+
+    target: str = argclass.Argument("target", help="Project slug, or a path inside it")
+    principal: str = argclass.Argument("principal", help="A username or a group name")
+
+    async def __call__(self) -> int:
+        found = await self.connection.call(
+            Members, "project_unshare", project=self.target, principal=self.principal
+        )
+        console.print(members_table(found))
+        return 0
+
+
+def groups_table(groups: Groups) -> Table:
+    """One row per member of each group of the current user."""
+    table = titled("groups")
+    table.add_column("group", style="bold magenta")
+    table.add_column("your role", style="dim")
+    table.add_column("member", style="bold")
+    table.add_column("role")
+    for group in groups.items:
+        for member in group.members:
+            table.add_row(group.name, group.role, member.principal, member.role)
+    return table
+
+
+class GroupCreate(Command):
+    """Create a group. You become its owner."""
+
+    name: str = argclass.Argument("name", help="A name that no user or group has")
+
+    async def __call__(self) -> int:
+        console.print(
+            groups_table(await self.connection.call(Groups, "group_create", name=self.name))
+        )
+        return 0
+
+
+class GroupAdd(Command):
+    """Add a person to a group, or change their role. Only group owners can do it."""
+
+    group: str = argclass.Argument("group", help="Group name")
+    member: str = argclass.Argument("member", help="Username")
+    role: str = argclass.Argument(
+        default="reader", choices=("reader", "editor", "owner"), help="The role in the group"
+    )
+
+    async def __call__(self) -> int:
+        found = await self.connection.call(
+            Groups, "group_member_save", group=self.group, principal=self.member, role=self.role
+        )
+        console.print(groups_table(found))
+        return 0
+
+
+class GroupRemove(Command):
+    """Remove a person from a group. Owners remove anyone; your own name leaves the group."""
+
+    group: str = argclass.Argument("group", help="Group name")
+    member: str = argclass.Argument("member", help="Username")
+
+    async def __call__(self) -> int:
+        found = await self.connection.call(
+            Groups, "group_member_remove", group=self.group, principal=self.member
+        )
+        console.print(groups_table(found))
+        return 0
+
+
+class GroupCommands(Command):
+    """List your groups with their members."""
+
+    create = GroupCreate(aliases=["gc"], help="Create a group and become its owner")
+    add = GroupAdd(aliases=["ga"], help="Add a person to a group or change their role")
+    remove = GroupRemove(aliases=["gx"], help="Remove a person from a group, or leave it")
+
+    async def __call__(self) -> int:
+        console.print(groups_table(await self.connection.call(Groups, "group_list")))
+        return 0
+
+
 class Projects(Command):
     """List the registered projects of this computer, or of another, or of all."""
 
     archived: bool = argclass.Argument(default=False, help="Include archived projects")
     at, all_computers = computer_options()
     update = ProjectUpdate(aliases=["pu"], help="Set or clear the project language preference")
+    members = ProjectMembers(aliases=["pm"], help="Show the people and groups with access")
+    share = ProjectShare(aliases=["ps"], help="Give a user or a group access")
+    unshare = ProjectUnshare(aliases=["px"], help="Remove the direct access of a user or a group")
     delete = ProjectDelete(
         aliases=["pd"],
         help="Delete a project for good",
@@ -1996,6 +2126,15 @@ class CLI(argclass.Parser):
         ),
     )
     task = TaskCommands(aliases=["ta"], help="Manage tasks and comments")
+    groups = GroupCommands(
+        aliases=["gr"],
+        help="List and manage your groups",
+        description=(
+            "A group gives its members access to the projects that the group is a member of. "
+            "Without a subcommand, print your groups and their members. Group owners add and "
+            "remove members; `backlog projects share SLUG GROUP` gives a group access."
+        ),
+    )
     search = Search(
         aliases=["se"],
         help="FTS and semantic search over projects, tasks, comments, and memory",

@@ -26,6 +26,7 @@ from aiohttp_tiny_mcp.protocol.models import CompleteParams, TextResourceContent
 from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
 from pydantic import BaseModel, Field, field_serializer
 
+from . import backlog as scope
 from . import embeddings, guidance, skills
 from .backlog import (
     Backlog,
@@ -40,6 +41,7 @@ from .backlog import (
     require,
     share,
     slugs,
+    unshare,
 )
 from .computer import hostname
 from .db import QUERIES, Connection, ProtocolStorage, Transaction, text_match
@@ -562,13 +564,23 @@ class ProjectRef(BaseModel):
 
 class ShareProject(ProjectRef):
     principal: str = Field(
-        description="user@computer or a username without @; computer does not affect access."
+        description=(
+            "A group name, user@computer, or a username without @; computer does not affect access."
+        )
     )
     role: Literal["reader", "editor"] = "reader"
 
 
+class UnshareProject(ProjectRef):
+    principal: str = Field(description="A group name, user@computer, or a username without @.")
+
+
 class Members(Actor):
-    items: list[dict[str, str]]
+    items: list[dict[str, str]] = Field(description="People who are direct members.")
+    groups: list[dict[str, str]] = Field(
+        default_factory=list,
+        description="Groups that are members; each person in a group has the group's role.",
+    )
     roots: list[ProjectRoot] = Field(default_factory=list)
 
     @field_serializer("items", when_used="json")
@@ -585,8 +597,14 @@ async def project_members(args: ProjectRef, backlog: Backlog, connection: Connec
 
 
 async def member_details(backlog: Backlog, connection: Connection, project_id: int) -> Members:
+    found = await members(connection, backlog.actor, project_id)
     return Members(
-        items=await members(connection, backlog.actor, project_id),
+        items=[item for item in found if item.get("kind") != "group"],
+        groups=[
+            {"name": item["name"], "role": item["role"]}
+            for item in found
+            if item.get("kind") == "group"
+        ],
         roots=[
             ProjectRootOut(**dict(row))
             async for row in QUERIES.member_roots(connection, project_id=project_id)
@@ -611,6 +629,128 @@ async def project_share(
     embeddings.invalidate(backlog)
     await changed(project_event(project, Action.UPDATED, computer=backlog.computer))
     return await member_details(backlog, connection, project.id)
+
+
+@registry.tool(icons=[Icons.USERS])
+async def project_unshare(
+    args: UnshareProject, backlog: Backlog, connection: Connection, transaction: Transaction
+) -> Members:
+    """Remove the direct access of a user or a group. Only the owner can unshare.
+    Read backlog://guide/projects for rules."""
+    from .auth import user_identity
+
+    project = await backlog.resolve(args.project)
+    principal = user_identity(principal_user(args.principal))
+    async with transaction:
+        if not await unshare(connection, backlog.actor, project.id, principal):
+            raise LookupError(f"{args.principal!r} is not a direct member of the project")
+    embeddings.invalidate(backlog)
+    await changed(project_event(project, Action.UPDATED, computer=backlog.computer))
+    return await member_details(backlog, connection, project.id)
+
+
+class GroupMember(BaseModel):
+    principal: str
+    name: str
+    role: str
+
+
+class Group(BaseModel):
+    name: str = Field(description="The group name; projects of the group are named name/slug.")
+    role: str = Field(description="Your role in the group.")
+    members: list[GroupMember] = Field(default_factory=list)
+
+
+class Groups(Actor):
+    items: list[Group]
+
+
+class CreateGroup(BaseModel):
+    name: str = Field(description="A new name, not used by any user or group.")
+
+
+class SaveGroupMember(BaseModel):
+    group: str = Field(description="Group name.")
+    principal: str = Field(description="A username, or user@computer.")
+    role: Literal["owner", "editor", "reader"] = "reader"
+
+
+class RemoveGroupMember(BaseModel):
+    group: str = Field(description="Group name.")
+    principal: str = Field(description="A username, or user@computer. Your own name leaves.")
+
+
+async def group_list_result(backlog: Backlog, connection: Connection) -> Groups:
+    return Groups(
+        items=[
+            Group(
+                name=item["name"],
+                role=item["role"],
+                members=[GroupMember(**member) for member in item["members"]],
+            )
+            for item in await scope.groups(connection, backlog.actor)
+        ],
+        principal=backlog.principal,
+        computer=backlog.computer,
+    )
+
+
+@registry.tool(icons=[Icons.USERS])
+async def group_list(args: Nothing, backlog: Backlog, connection: Connection) -> Groups:
+    """List the groups you belong to, with their members and roles.
+    Read backlog://guide/projects for rules."""
+    return await group_list_result(backlog, connection)
+
+
+@registry.tool(icons=[Icons.USERS])
+async def group_create(
+    args: CreateGroup, backlog: Backlog, connection: Connection, transaction: Transaction
+) -> Groups:
+    """Create a group; you become its owner. Read backlog://guide/projects for rules."""
+    async with transaction:
+        await scope.create_group(connection, backlog.actor, args.name)
+    return await group_list_result(backlog, connection)
+
+
+@registry.tool(icons=[Icons.USERS])
+async def group_member_save(
+    args: SaveGroupMember, backlog: Backlog, connection: Connection, transaction: Transaction
+) -> Groups:
+    """Add a person to a group or change their role. Only group owners can do it.
+    Read backlog://guide/projects for rules."""
+    from .auth import user_identity
+
+    async with transaction:
+        await scope.save_group_member(
+            connection,
+            backlog.actor,
+            user_identity(args.group),
+            user_identity(principal_user(args.principal)),
+            args.role,
+        )
+    embeddings.invalidate(backlog)
+    return await group_list_result(backlog, connection)
+
+
+@registry.tool(icons=[Icons.USERS])
+async def group_member_remove(
+    args: RemoveGroupMember, backlog: Backlog, connection: Connection, transaction: Transaction
+) -> Groups:
+    """Remove a person from a group. Owners remove anyone; a member can leave.
+    Read backlog://guide/projects for rules."""
+    from .auth import user_identity
+
+    async with transaction:
+        removed = await scope.remove_group_member(
+            connection,
+            backlog.actor,
+            user_identity(args.group),
+            user_identity(principal_user(args.principal)),
+        )
+    if not removed:
+        raise LookupError(f"{args.principal!r} is not in group {args.group!r}")
+    embeddings.invalidate(backlog)
+    return await group_list_result(backlog, connection)
 
 
 class ListProjects(BaseModel):

@@ -486,6 +486,19 @@ async def remove_group_member(
     return True
 
 
+async def groups(connection: Connection, actor: Actor) -> list[dict[str, Any]]:
+    """The groups of the actor, each with its members."""
+    found = []
+    async for row in QUERIES.groups_of(connection, principal=actor.principal):
+        found.append(dict(row))
+    for group in found:
+        group["members"] = [
+            dict(row)
+            async for row in QUERIES.group_members(connection, group_identity=group["identity"])
+        ]
+    return found
+
+
 async def keep_an_owner(connection: Connection, group: str) -> None:
     if await QUERIES.count_group_owners(connection, group_identity=group) <= 1:
         raise ValueError(f"group {group!r} must keep at least one owner")
@@ -516,11 +529,28 @@ async def share(
         raise ValueError("membership role must be reader or editor")
 
     if await QUERIES.principal(connection, identity=principal) is None:
-        raise LookupError("unknown principal; use a registered authentication identity")
+        raise LookupError("unknown principal; use a registered user or a group name")
     current = await QUERIES.membership(connection, project_id=project_id, principal=principal)
     if current and current["role"] == "owner":
         raise ValueError("the project owner cannot be changed")
     await QUERIES.save_member(connection, project_id=project_id, principal=principal, role=role)
+
+
+async def unshare(connection: Connection, actor: Actor, project_id: int, principal: str) -> bool:
+    """Remove the direct membership of a user or a group. Only the owner can do it.
+
+    Access through a group that owns the project or that is a member stays.
+    Return False when the principal is not a direct member.
+    """
+    await require(connection, actor, project_id, role="owner")
+    rows = [row async for row in QUERIES.members(connection, project_id=project_id)]
+    current = next((row for row in rows if row["principal"] == principal), None)
+    if current is None:
+        return False
+    if current["role"] == "owner":
+        raise ValueError("the project owner cannot be removed")
+    await QUERIES.delete_member(connection, project_id=project_id, principal=principal)
+    return True
 
 
 async def attach_roots(
