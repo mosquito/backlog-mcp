@@ -8,16 +8,21 @@ import threading
 import tomllib
 from collections.abc import Iterator, Sequence
 from pathlib import Path
+from typing import Any
 
 import argclass
 import bcrypt
 import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
 from helpers import External
 from yarl import URL
 
-from backlog_mcp import cli, render
+from backlog_mcp import cli, httpd, render
+from backlog_mcp.auth import user_identity
 from backlog_mcp.backlog import Backlog
 from backlog_mcp.client import Connection
+from backlog_mcp.db import connect
 from backlog_mcp.models import Priority, Status
 from backlog_mcp.records import Note, Task
 
@@ -34,26 +39,73 @@ def assert_hashed_accounts(values: Sequence[str], expected: Sequence[tuple[str, 
         assert bcrypt.checkpw(password.encode("utf-8"), hashed.encode("ascii"))
 
 
-class Runner:
-    """Calls `main` with the paths of one temporary workspace already filled in."""
+class Server:
+    """A backlog HTTP server for one test, on its own event loop in a thread.
 
-    def __init__(self, root: Path, capsys: pytest.CaptureFixture[str], external: External) -> None:
+    The commands of a test reach it with `--url`, so no command starts a child process.
+    `served` counts the requests: a command that must open nothing leaves it at zero.
+    """
+
+    def __init__(self, backlog: Backlog) -> None:
+        self.backlog = backlog
+        self.served = 0
+        self.loop = asyncio.new_event_loop()
+        self.thread = threading.Thread(target=self.loop.run_forever, name="cli-test-server")
+        self.server: TestServer | None = None
+
+    async def open(self) -> str:
+        @web.middleware
+        async def count(request: web.Request, handler: Any) -> web.StreamResponse:
+            self.served += 1
+            return await handler(request)
+
+        app = httpd.application(self.backlog, console=False)
+        app.middlewares.append(count)
+        self.server = TestServer(app)
+        await self.server.start_server()
+        return str(self.server.make_url("/mcp"))
+
+    def __enter__(self) -> str:
+        self.thread.start()
+        return asyncio.run_coroutine_threadsafe(self.open(), self.loop).result(30)
+
+    def __exit__(self, *exc: object) -> None:
+        if self.server is not None:
+            asyncio.run_coroutine_threadsafe(self.server.close(), self.loop).result(30)
+        self.loop.call_soon_threadsafe(self.loop.stop)
+        self.thread.join(30)
+        self.loop.close()
+
+
+class Runner:
+    """Calls `main` with the paths of one temporary workspace and the test server filled in."""
+
+    def __init__(
+        self,
+        root: Path,
+        capsys: pytest.CaptureFixture[str],
+        external: External,
+        server: Server,
+        url: str,
+    ) -> None:
         self.root = root
         self.capsys = capsys
-        #: The database of this test: the commands open it by its setting.
+        #: The database of this test.
         self.database = external
         self.setting = external.setting
+        self.server = server
+        self.url = url
+
+    @property
+    def served(self) -> int:
+        return self.server.served
 
     def __call__(self, *argv: str) -> tuple[int, str]:
-        code = cli.main(
-            [
-                "--database",
-                self.setting,
-                "--root",
-                str(self.root),
-                *argv,
-            ]
-        )
+        return self.local("--url", self.url, *argv)
+
+    def local(self, *argv: str) -> tuple[int, str]:
+        """Run without the test server: the command starts its own local stdio child."""
+        code = cli.main(["--database", self.setting, "--root", str(self.root), *argv])
         captured = self.capsys.readouterr()
         return code, captured.out + captured.err
 
@@ -81,7 +133,11 @@ def run(
     for output in (render.console, render.errors):
         monkeypatch.setattr(output, "size", (120, 40))
     monkeypatch.setenv("USER", "stdio-user")
-    yield Runner(root, capsys, external)
+    #: The server answers as the user that a local stdio child would use.
+    backlog = Backlog(connect(external.setting), principal=user_identity("stdio-user"), cwd=root)
+    server = Server(backlog)
+    with server as url:
+        yield Runner(root, capsys, external, server, url)
 
 
 def test_task_link_commands(run: Runner) -> None:
@@ -150,6 +206,7 @@ def test_aliases_are_unique_and_show_the_same_help(capsys: pytest.CaptureFixture
     check(root, [], [])
 
 
+@pytest.mark.text_search
 def test_add_list_search_and_close_one_task(run: Runner) -> None:
     code, output = run("task", "add", "Ship", "the", "release", "-t", "ops", "-t", "urgent-ish")
     assert code == 0
@@ -459,13 +516,14 @@ def test_generate_config_writes_the_global_options_and_reads_back(
     assert "[mcp.http]" in text
     assert "# port = 3009" in text
     #: The flag writes the file and opens nothing.
-    assert not run.database.exists()
+    assert not run.served
     assert "generate_config" not in loaded
 
     code = cli.main(["--config", str(target), "board"])
     run.capsys.readouterr()
     assert code == 0
-    assert run.database.exists()
+    #: The configuration read back holds the server URL of this test.
+    assert run.served
 
 
 def test_generate_config_on_the_server_command_sees_its_options(
@@ -759,7 +817,7 @@ def test_generate_config_hashes_default_accounts_and_preserves_existing_hashes(
     assert saved[0] == STORED_ACCOUNT
     assert_hashed_accounts(saved[1:], [("new", "password with spaces")])
     assert "password with spaces" not in text
-    assert not run.database.exists()
+    assert not run.served
     monkeypatch.delenv("BACKLOG_MCP_AUTH_BASIC", raising=False)
     parser = cli.CLI(config_files=[target], config_parser_class=argclass.TOMLDefaultsParser)
     parser.parse_args(["mcp"])
@@ -810,7 +868,7 @@ def test_hash_password_uses_secure_prompts_and_needs_no_database_or_connection(
     assert prompts[1][1]["password"] is True
     assert all(options.get("console") is render.errors for _, options in prompts)
     assert len(workers) == 1 and workers[0] != caller
-    assert not run.database.exists()
+    assert not run.served
 
 
 @pytest.mark.parametrize(
@@ -831,7 +889,7 @@ def test_hash_password_rejects_invalid_credentials_without_printing_them(
     assert output.err
     if password:
         assert password not in output.err
-    assert not run.database.exists()
+    assert not run.served
 
 
 def test_hash_password_can_be_cancelled_without_output(
@@ -844,7 +902,7 @@ def test_hash_password_can_be_cancelled_without_output(
     assert cli.main(["--database", run.setting, "hash-password"]) == 130
     output = run.capsys.readouterr()
     assert output.out == ""
-    assert not run.database.exists()
+    assert not run.served
 
 
 def test_computers_on_the_command_line(run: Runner, tmp_path: Path) -> None:
@@ -902,9 +960,10 @@ def test_note_group_prints_its_help_and_opens_nothing(run: Runner, command: str)
     assert "{list,nl,show,ns,add,na,append,np,edit,ne,delete,nd}" in output
     assert "List your personal" in output
     assert "append" in output
-    assert not run.database.exists()
+    assert not run.served
 
 
+@pytest.mark.text_search
 def test_notes_add_replace_append_search_and_show(run: Runner) -> None:
     code, output = run("memory", "add", "dev", "vm", "-b", "host: vm-3.internal", "-t", "infra")
     assert code == 0
@@ -1181,22 +1240,22 @@ def test_whoami_does_not_prompt_for_registration(
 
 
 def test_stdio_default_user_override_and_isolation(run: Runner) -> None:
-    assert run("--default-user", "alice", "task", "add", "Private Alice")[0] == 0
-    code, output = run("--default-user", "alice", "whoami")
+    assert run.local("--default-user", "alice", "task", "add", "Private Alice")[0] == 0
+    code, output = run.local("--default-user", "alice", "whoami")
     assert code == 0 and "alice" in output and "none" in output
-    code, output = run("--default-user", "bob", "task", "show", "1")
+    code, output = run.local("--default-user", "bob", "task", "show", "1")
     assert code == 1 and "no task #1" in output
-    assert "Private Alice" in run("--default-user", "alice", "task", "show", "1")[1]
+    assert "Private Alice" in run.local("--default-user", "alice", "task", "show", "1")[1]
 
 
 def test_stdio_requires_user_when_environment_is_missing(
     run: Runner, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.delenv("USER")
-    code, output = run("whoami")
+    code, output = run.local("whoami")
     assert code != 0
     assert "set --default-user" in output
-    assert run("--default-user", "explicit", "whoami")[0] == 0
+    assert run.local("--default-user", "explicit", "whoami")[0] == 0
 
 
 def test_server_default_user_without_authorizers(
