@@ -50,11 +50,14 @@ start, end or stand inside a word: `"auth"` finds auth, OAuth and authorization.
 | `"vm-3.internal"` | The exact text, punctuation included. `%` and `_` are plain characters. |
 | `"say ""hello"" now"` | The text say "hello" now. Double an inner quote to escape it. |
 | `"token"*` | The same as `"token"`: a star after the quotes changes nothing. |
+| `"123"` | Task #123: in tasks, digits alone in quotes are a task number. |
+| `"123" OR "122"` | Tasks #123 and #122. |
 
 **Fields:** Tasks and Memory search `title`, `body` and `tags`; Comments search `body`;
 Projects search `slug`, `name` and `description`.
 
-**Rules:** Each quoted text has at least 3 characters. Use uppercase `AND`, `OR` and `NOT`;
+**Rules:** Each quoted text has at least 3 characters; a task number in quotes may be shorter.
+In memory, comments and projects, digits in quotes are text, like any other quoted text. Use uppercase `AND`, `OR` and `NOT`;
 `NOT` excludes, so it needs a quoted expression on its left, as in `"a" NOT "b"`. `NOT` binds
 tighter than `AND`, and `AND` tighter than `OR`; quoted expressions side by side are joined
 with `AND`. Use parentheses to make grouping explicit.
