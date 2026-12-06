@@ -1,8 +1,10 @@
 {{- include "backlog-mcp.requireBool" (list .Values.persistence.enabled "persistence.enabled") -}}
 {{- include "backlog-mcp.requireBool" (list .Values.http.trustProxy "http.trustProxy") -}}
 {{- include "backlog-mcp.validatePodAnnotations" .Values.podAnnotations -}}
+{{- include "backlog-mcp.validateReplicas" . -}}
+{{- $postgres := include "backlog-mcp.postgres" . -}}
 {{- $podLabels := mergeOverwrite (deepCopy .Values.podLabels) (include "backlog-mcp.selectorLabels" . | fromYaml) }}
-{{- $podAnnotations := mergeOverwrite (deepCopy .Values.podAnnotations) (dict "checksum/auth-reference" (printf "%s:%s" (include "backlog-mcp.authSecretName" .) (include "backlog-mcp.authSecretKey" .) | sha256sum)) }}
+{{- $podAnnotations := mergeOverwrite (deepCopy .Values.podAnnotations) (dict "checksum/auth-reference" (printf "%s:%s" (include "backlog-mcp.authSecretName" .) (include "backlog-mcp.authSecretKey" .) | sha256sum) "checksum/database-reference" (printf "%s:%s" .Values.database.existingSecret (include "backlog-mcp.databaseSecretKey" .) | sha256sum)) }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -10,9 +12,9 @@ metadata:
   labels:
     {{- include "backlog-mcp.labels" . | nindent 4 }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.replicaCount }}
   strategy:
-    type: Recreate
+    type: {{ .Values.strategy.type }}
   selector:
     matchLabels:
       {{- include "backlog-mcp.selectorLabels" . | nindent 6 }}
@@ -50,6 +52,13 @@ spec:
 {{- if .Values.http.trustProxy }}
             - name: BACKLOG_MCP_HTTP_TRUST_PROXY
               value: "true"
+{{- end }}
+{{- if $postgres }}
+            - name: BACKLOG_MCP_DATABASE
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret | quote }}
+                  key: {{ include "backlog-mcp.databaseSecretKey" . | quote }}
 {{- end }}
             - name: BACKLOG_MCP_AUTH_BASIC
               valueFrom:
@@ -101,7 +110,7 @@ spec:
               mountPath: /tmp
       volumes:
         - name: data
-          {{- if .Values.persistence.enabled }}
+          {{- if and .Values.persistence.enabled (not $postgres) }}
           persistentVolumeClaim:
             claimName: {{ include "backlog-mcp.pvcName" . | quote }}
           {{- else }}

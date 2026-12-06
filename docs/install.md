@@ -17,6 +17,14 @@ uv tool install backlog-tiny-mcp
 For a PostgreSQL database, install the `postgres` extra: `uv tool install
 'backlog-tiny-mcp[postgres]'`. See [Where the data lives](data.md#postgresql).
 
+The database needs:
+
+- SQLite: version 3.45 or newer in the `sqlite3` module of Python. The Python that uv installs
+  has it; check another Python with `python -c "import sqlite3; print(sqlite3.sqlite_version)"`.
+  An older SQLite stops the server at start.
+- PostgreSQL: version 14 or newer, with the `pg_trgm` and `unaccent` extensions. The tests run
+  on PostgreSQL 17.
+
 The package on PyPI is `backlog-tiny-mcp`. The name `backlog-mcp` on PyPI belongs to another
 project. The package installs two commands: `backlog` and `backlog-mcp`. `uv tool dir --bin` prints the
 directory that holds them; it must be on your `PATH`.
@@ -71,11 +79,18 @@ backlog-mcp --protocol=http --http-listen=0.0.0.0 --auth-basic=alice:secret
 ```
 
 Run it under a service manager, such as a systemd unit, so that it starts again after a
-restart. The server keeps the data in one SQLite file, by default
-`~/.local/share/backlog-mcp/backlog.sqlite3` of the user that runs it. Give another path with
-`BACKLOG_MCP_DATABASE`, or with `backlog --database PATH mcp`; `backlog-mcp` does not accept the
-global option `--database`. See [Where the data lives](data.md). Keep the file on a
-local disk, back it up, and run one server for one file.
+restart. By default the server keeps the data in one SQLite file,
+`~/.local/share/backlog-mcp/backlog.sqlite3` of the user that runs it. Give another path, or a
+PostgreSQL URL, with `BACKLOG_MCP_DATABASE` or with `backlog --database PATH mcp`;
+`backlog-mcp` does not accept the global option `--database`. See
+[Where the data lives](data.md).
+
+- With SQLite, keep the file on a local disk, back it up, and run one server for one file.
+- With PostgreSQL, several servers can use the same database, for example behind one load
+  balancer. Install the `postgres` extra.
+
+To move an existing SQLite database into PostgreSQL, use `backlog mcp db dump` and
+`backlog mcp db restore`; see [Dump and restore](data.md#dump-and-restore).
 
 ## In Docker
 
@@ -87,6 +102,9 @@ The image runs `backlog-mcp` over HTTP:
 - It listens on `0.0.0.0`, port `3009`, inside the container.
 - It keeps the database in `/data/backlog.sqlite3`. `/data` is a volume.
 - It runs as the user `65532`, not as root.
+- It includes the `postgres` extra, so it also takes a PostgreSQL URL.
+
+### With SQLite
 
 :::{warning}
 The server keeps every project, task, comment and note in one SQLite file,
@@ -110,9 +128,10 @@ docker run -d --name backlog \
   ghcr.io/mosquito/backlog-mcp:latest
 ```
 
-The image includes the `postgres` extra. To keep the data in PostgreSQL instead of the
-SQLite file, give a PostgreSQL URL in `BACKLOG_MCP_DATABASE`. Then several containers can
-serve the same database, and `/data` needs no volume:
+### With PostgreSQL
+
+Give a PostgreSQL URL in `BACKLOG_MCP_DATABASE`. Then several containers can serve the same
+database, and `/data` needs no volume:
 
 ```bash
 docker run -d --name backlog \
@@ -124,6 +143,8 @@ docker run -d --name backlog \
 ```
 
 See [Where the data lives](data.md#postgresql) for the PostgreSQL and PgBouncer settings.
+
+### Use the server
 
 Open `http://127.0.0.1:3009/` for the browser interface. The MCP endpoint is
 `http://127.0.0.1:3009/mcp`.
@@ -141,17 +162,21 @@ To build the image from a checkout, fetch the Git LFS files first, then run
 ## In Kubernetes
 
 The repository has a Helm chart in `charts/backlog-mcp`. Releases publish it as
-`oci://ghcr.io/mosquito/charts/backlog-mcp`. The chart deploys one HTTP server:
+`oci://ghcr.io/mosquito/charts/backlog-mcp`. By default the chart deploys one HTTP server with
+a SQLite database:
 
 - One replica with the `Recreate` strategy, because SQLite does not support several writers.
 - A 1 GiB `ReadWriteOnce` volume for `/data`. The volume stays when you uninstall the release.
 - HTTP only. Terminate TLS at the ingress.
 
+With PostgreSQL, the chart runs several replicas without a volume; see
+[With PostgreSQL](#with-postgresql-in-kubernetes) below.
+
 :::{warning}
 The data is one SQLite file on that volume. Keep `persistence.enabled=true`, which is the
 default. With `persistence.enabled=false`, `/data` is an `emptyDir`, and the next restart or
-rescheduling of the Pod deletes all the data. The chart always runs one replica, because
-SQLite allows one writing server.
+rescheduling of the Pod deletes all the data. With SQLite the chart refuses more than one
+replica, because SQLite allows one writing server.
 
 Choose a storage class with block or local storage. SQLite locks are not reliable on network
 file systems such as NFS. To keep an existing volume, give its claim in
@@ -209,6 +234,26 @@ helm upgrade --install backlog-mcp oci://ghcr.io/mosquito/charts/backlog-mcp \
 Redirect plain HTTP to HTTPS at the ingress, so that Basic credentials never travel without TLS.
 The chart README in `charts/backlog-mcp/README.md` describes every value, storage options and
 local images.
+
+### With PostgreSQL in Kubernetes
+
+Give the chart a Secret with the PostgreSQL URL. Then it creates no volume, and several
+replicas share the database. The `database` values come with the first release after 0.35.0.
+
+```bash
+kubectl -n backlog create secret generic backlog-mcp-database \
+  --from-literal=BACKLOG_MCP_DATABASE='postgresql://backlog:PASSWORD@postgres.backlog:5432/backlog'
+
+helm upgrade --install backlog-mcp oci://ghcr.io/mosquito/charts/backlog-mcp \
+  --namespace backlog \
+  --set auth.existingSecret=backlog-mcp-auth \
+  --set database.existingSecret=backlog-mcp-database \
+  --set replicaCount=3 \
+  --set strategy.type=RollingUpdate
+```
+
+With SQLite, the chart refuses `replicaCount` above 1 and `strategy.type=RollingUpdate`. See
+[Where the data lives](data.md#postgresql) for the PostgreSQL and PgBouncer settings.
 
 Agents and the `backlog` command connect to `https://backlog.example/mcp?computer=<name>`. See
 [One server for several computers](http.md#one-server-for-several-computers).

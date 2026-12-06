@@ -1,3 +1,4 @@
+# More than one replica needs PostgreSQL (database.existingSecret).
 replicaCount: 1
 
 image:
@@ -11,6 +12,7 @@ imagePullSecrets: []
 nameOverride: ""
 fullnameOverride: ""
 
+# SQLite needs Recreate. With PostgreSQL, RollingUpdate replaces the Pods one by one.
 strategy:
   type: Recreate
 
@@ -38,6 +40,13 @@ persistence:
   # Keep a chart-created claim when the release is uninstalled.
   retain: true
   annotations: {}
+
+# Empty keeps the data in a SQLite file on the persistence volume. To use PostgreSQL,
+# name a Secret created outside the chart whose key holds the PostgreSQL URL. Then the
+# chart creates no volume, and several replicas can share the database.
+database:
+  existingSecret: ""
+  existingSecretKey: BACKLOG_MCP_DATABASE
 
 # This Secret is created outside the chart. It must contain the configured key,
 # whose value is a shell-quoted BACKLOG_MCP_AUTH_BASIC account list.

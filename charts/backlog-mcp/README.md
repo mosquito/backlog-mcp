@@ -1,6 +1,7 @@
 # backlog-mcp Helm chart
 
-Deploys one authenticated `backlog-mcp` HTTP server and its SQLite database. The chart uses
+Deploys an authenticated `backlog-mcp` HTTP server with a SQLite database on a volume, or several
+servers that share a PostgreSQL database. The chart uses
 Helm chart API v2 and works with Helm v3 and v4.
 
 ## Requirements
@@ -9,11 +10,15 @@ Helm chart API v2 and works with Helm v3 and v4.
 - Helm 3.12 or later, or Helm 4
 - A pre-created Secret containing Basic-auth accounts
 - For a source checkout or custom image: the immutable manifest digest of the application image
-- A ReadWriteOnce volume when persistence is enabled
+- With SQLite: a ReadWriteOnce volume when persistence is enabled
+- With PostgreSQL: PostgreSQL 14 or later with the `pg_trgm` and `unaccent` extensions, and a
+  pre-created Secret containing the PostgreSQL URL
 
-The server is intentionally a single replica with a `Recreate` strategy. SQLite does not support
-multiple independent writers. The container listens on port 3009, stores its database at
-`/data/backlog.sqlite3`, and serves the bundled MCP console at `/console`. It serves HTTP only;
+With SQLite (the default), the server is a single replica with a `Recreate` strategy, because
+SQLite does not support multiple independent writers, and it stores its database at
+`/data/backlog.sqlite3`. With PostgreSQL, set `database.existingSecret`; the chart then creates no
+volume and accepts `replicaCount` above 1 and `strategy.type: RollingUpdate`. The container
+listens on port 3009 and serves the bundled MCP console at `/console`. It serves HTTP only;
 terminate TLS at the ingress. Each HTTP MCP client must identify itself with a stable
 `?computer=<client-name>` query parameter, with optional `&project=<slug>`; without `computer`,
 the server records the client as `unknown`.
@@ -150,6 +155,27 @@ validation cannot inject or weaken the Pod specification.
 The Deployment rolls when the configured Secret name or key changes. Kubernetes does not restart a
 Pod when data in an external Secret changes; restart the Deployment after rotating credentials.
 
+## PostgreSQL
+
+Create a Secret with the PostgreSQL URL, then point the chart at it:
+
+```bash
+kubectl -n backlog create secret generic backlog-mcp-database \
+  --from-literal=BACKLOG_MCP_DATABASE='postgresql://backlog:PASSWORD@postgres.backlog:5432/backlog'
+
+helm upgrade --install backlog-mcp oci://ghcr.io/mosquito/charts/backlog-mcp \
+  --namespace backlog \
+  --set auth.existingSecret=backlog-mcp-auth \
+  --set database.existingSecret=backlog-mcp-database \
+  --set replicaCount=3 \
+  --set strategy.type=RollingUpdate
+```
+
+Each replica keeps one connection to the database. Behind PgBouncer in session mode, the pool
+must hold at least `replicaCount` connections; transaction mode needs PgBouncer 1.22 or later and
+`max_prepared_statements` above zero. To move an existing SQLite database, run
+`backlog mcp db dump` against the old file and `backlog mcp db restore` against the PostgreSQL URL.
+
 ## Configuration
 
 | Value | Default | Purpose |
@@ -159,7 +185,11 @@ Pod when data in an external Secret changes; restart the Deployment after rotati
 | `image.pullPolicy` | `IfNotPresent` | Image pull policy. |
 | `auth.existingSecret` | `<release-fullname>-auth` | Existing Secret containing Basic-auth accounts. |
 | `auth.existingSecretKey` | `BACKLOG_MCP_AUTH_BASIC` | Secret data key passed to the process. |
-| `persistence.enabled` | `true` | Create or mount persistent SQLite storage. |
+| `database.existingSecret` | `""` | Existing Secret with a PostgreSQL URL; empty uses SQLite on the volume. |
+| `database.existingSecretKey` | `BACKLOG_MCP_DATABASE` | Secret data key with the PostgreSQL URL. |
+| `replicaCount` | `1` | Server replicas; above 1 needs `database.existingSecret`. |
+| `strategy.type` | `Recreate` | `RollingUpdate` needs `database.existingSecret`. |
+| `persistence.enabled` | `true` | Create or mount persistent SQLite storage; unused with PostgreSQL. |
 | `persistence.storageClass` | `""` | StorageClass; empty uses the cluster default. |
 | `persistence.size` | `1Gi` | Requested PVC capacity. |
 | `persistence.existingClaim` | `""` | Use an existing PVC instead of creating one. |
@@ -174,9 +204,9 @@ Pod when data in an external Secret changes; restart the Deployment after rotati
 | `ingress.hosts` / `ingress.tls` | `[]` | Hosts, paths, and TLS secrets. |
 
 The chart renders only immutable `repository@digest` references. Set `image.digest` to the
-manifest digest of the published or imported image before installing. The JSON schema rejects
-replica counts other than one, non-`Recreate` strategies,
-non-ClusterIP Services, and weaker default security settings. Run
+manifest digest of the published or imported image before installing. The chart rejects more
+than one replica and the `RollingUpdate` strategy with SQLite; the JSON schema rejects
+non-ClusterIP Services and weaker default security settings. Run
 `helm show values ./charts/backlog-mcp` for the complete values file.
 
 ## Verify

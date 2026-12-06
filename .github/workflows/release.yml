@@ -89,6 +89,15 @@ jobs:
             echo "The chart accepted a malformed test-image digest" >&2
             exit 1
           fi
+          helm template backlog-mcp charts/backlog-mcp --set image.digest="$IMAGE_DIGEST" \
+            --set database.existingSecret=backlog-database --set replicaCount=2 \
+            --set strategy.type=RollingUpdate >/dev/null
+          if helm template backlog-mcp charts/backlog-mcp \
+            --set image.digest="$IMAGE_DIGEST" \
+            --set replicaCount=2 >/dev/null 2>&1; then
+            echo "The chart accepted several replicas with SQLite" >&2
+            exit 1
+          fi
 
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4
         with:
