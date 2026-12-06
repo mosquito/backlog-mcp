@@ -927,10 +927,10 @@ def members_table(members: Members) -> Table:
 
 
 class ProjectMove(Command):
-    """Give a project to a group that you own, or to you. You must own the project."""
+    """Give a project to a group that you own, or to a user. You must own the project."""
 
     target: str = argclass.Argument("target", help="Project slug, or a path inside it")
-    owner: str = argclass.Argument("owner", help="A group name, or your username")
+    owner: str = argclass.Argument("owner", help="A group that you own, or a username")
 
     async def __call__(self) -> int:
         old = self.target
@@ -1121,7 +1121,7 @@ class Projects(Command):
     at, all_computers = computer_options()
     update = ProjectUpdate(aliases=["pu"], help="Set or clear the project language preference")
     members = ProjectMembers(aliases=["pm"], help="Show the people and groups with access")
-    move = ProjectMove(aliases=["pv"], help="Give a project to a group that you own, or to you")
+    move = ProjectMove(aliases=["pv"], help="Give a project to your group or to a user")
     unbind = ProjectUnbind(
         aliases=["pb"], help="Remove your binding of a directory on this computer"
     )

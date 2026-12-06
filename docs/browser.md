@@ -46,7 +46,7 @@ the archive status. Deleting a project asks for confirmation first.
 
 In **Settings**, **Members** shows people and groups apart. The project owner shares the
 project with a user or a group, changes a role and removes access. **Move project** gives the
-project to a group that you own, or to you; the project name changes, for example to
+project to a group that you own, or to a user, who does not confirm; the project name changes, for example to
 `group/slug`, and the old name stops working.
 **Remove** next to one of your bindings on the computer of the browser removes that binding
 after a confirmation.

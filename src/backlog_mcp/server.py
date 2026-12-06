@@ -829,9 +829,10 @@ class SaveProject(BaseModel):
     owner: str | None = Field(
         default=None,
         description=(
-            "Your username or a group that you own. A new project belongs to it. An existing "
-            "project that you own moves to it; its full name becomes owner/slug and the old "
-            "name stops resolving."
+            "A username or a group that you own. A new project belongs to you or to the group. "
+            "An existing project that you own moves to the group or to the user, without the "
+            "user's confirmation; its full name becomes owner/slug and the old name stops "
+            "resolving."
         ),
     )
 

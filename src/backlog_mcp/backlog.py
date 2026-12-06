@@ -357,8 +357,12 @@ class Backlog:
         # Check the owner before a new project is written.
         if owner is not None and owner_kind is None:
             raise LookupError(f"no user or group {owner!r}")
-        if owner_kind == "user" and owner != self.actor.principal:
-            raise PermissionError("a project moves only to you or to a group that you own")
+        # A new project belongs to the actor or to a group; another user gets only a transfer.
+        if owner_kind == "user" and owner != self.actor.principal and not reference:
+            raise PermissionError(
+                "a new project belongs to you or to a group that you own; "
+                "give an existing project to another user"
+            )
         group = owner if owner_kind == "group" else None
 
         match reference, root:
@@ -396,8 +400,7 @@ class Backlog:
             case str() as named, None:
                 project = await self.lookup(named)
         async with transaction:
-            if owner is not None:
-                await move_project(connection, self.actor, project.id, owner)
+            # Update first: after a move to another user, the actor may have no access.
             updated = await update_project(
                 connection,
                 self.actor,
@@ -407,6 +410,18 @@ class Backlog:
                 archived=archived,
                 preferred_language=preferred_language,
             )
+            if owner is not None:
+                await move_project(connection, self.actor, project.id, owner)
+                updated = await read_project(connection, self.actor, project.id)
+                if updated is None:
+                    # The actor gave the project away: report it as the new owner sees it,
+                    # without the bindings and the role of that owner.
+                    updated = await read_project(
+                        connection, Actor(principal=owner, computer=self.computer), project.id
+                    )
+                    assert updated is not None, "the new owner has access to the project"
+                    updated.roots = []
+                    updated.role = "none"
         assert updated is not None, "the project just updated is gone"
         enqueue(self, updated)
         return updated
@@ -537,10 +552,11 @@ async def groups(connection: Connection, actor: Actor) -> list[dict[str, Any]]:
 
 
 async def move_project(connection: Connection, actor: Actor, project_id: int, owner: str) -> None:
-    """Give a project to a new owner: a group that the actor owns, or the actor.
+    """Give a project to a new owner: a group that the actor owns, or any user.
 
-    The actor must own the project. The direct owners lose their direct membership. A group
-    gives the owner role to its owners; a user owner gets a direct owner membership.
+    The actor must own the project; the receiver does not confirm. The direct owners lose
+    their direct membership. A group gives the owner role to its owners; a user owner gets a
+    direct owner membership.
     Other members, roots, tasks, notes, comments and links stay.
     """
     await require(connection, actor, project_id, role="owner")
@@ -549,8 +565,6 @@ async def move_project(connection: Connection, actor: Actor, project_id: int, ow
         await require_group(connection, actor, owner, role="owner")
     elif kind is None:
         raise LookupError(f"no user or group {owner!r}")
-    elif owner != actor.principal:
-        raise PermissionError("a project moves only to you or to a group that you own")
     row = await QUERIES.project(connection, project_id=project_id, principal=actor.principal)
     assert row is not None, "the actor has access to the project"
     if row["owner"] == owner:

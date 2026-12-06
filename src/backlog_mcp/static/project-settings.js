@@ -144,36 +144,41 @@ export async function projectSettings(project, actions) {
     });
   }
   async function moveProject() {
-    let names;
+    let names = [];
     try {
       names = await ownedGroups(call);
-    } catch (error) {
-      notify(error);
-      return;
+    } catch {
+      /* Without the group list, the person types the new owner. */
     }
     const you = username(principal);
-    const current = project.slice(0, project.lastIndexOf("/"));
-    const targets = [you, ...names].filter((name) => name !== current);
     const slug = project.slice(project.lastIndexOf("/") + 1);
-    const target = targets.length ? select(targets, targets[0]) : null;
-    if (target) target.options[0].textContent = targets[0] === you ? `${you} (you)` : targets[0];
+    const suggestions = el(
+      "datalist",
+      { id: "move-owners" },
+      ...[you, ...names].map((name) => el("option", { value: name })),
+    );
+    const target = el("input", {
+      required: true,
+      autocomplete: "off",
+      placeholder: "Username or group name",
+    });
+    // `list` is a read-only property of an input: set the attribute.
+    target.setAttribute("list", "move-owners");
     let moved;
     const saved = await modal({
       title: "Move project",
-      description: `The new owner gets the project. Tasks, notes, comments and bindings stay. The name changes to owner/${slug}, and the old name ${project} stops working: update --project and ?project= settings that use it.`,
-      content: [
-        target
-          ? field("New owner", target)
-          : el("p", { class: "muted" }, "You own no other place for it. Create a group first."),
-      ],
+      description: `Give the project to a group that you own, or to a user. A user gets it without a confirmation, and you lose your access unless you share it again. Tasks, notes, comments and bindings stay. The name changes to owner/${slug}, and the old name ${project} stops working: update --project and ?project= settings that use it.`,
+      content: [field("New owner", target), suggestions],
       action: "Move project",
       onSubmit: async () => {
-        if (!target) throw new Error("Choose a new owner.");
-        moved = await call("project_save", { project, owner: target.value });
+        moved = await call("project_save", { project, owner: target.value.trim() });
       },
     });
-    if (saved && moved)
+    if (!saved || !moved) return;
+    // A project given to another user is no longer open to its previous owner.
+    if (moved.full_name.startsWith(`${you}/`) || names.some((name) => moved.full_name.startsWith(`${name}/`)))
       navigate(projectRoute(moved.full_name, new URLSearchParams({ view: "settings" })));
+    else navigate("/ui/");
   }
   function changeView(view) {
     try {

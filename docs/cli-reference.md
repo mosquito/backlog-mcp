@@ -212,8 +212,9 @@ share. A group gives each of its members its project role. `projects unshare` re
 direct access of a user or a group, and `projects members` shows the people and the groups
 with direct access.
 
-`projects move` gives a project that you own to a group that you own, or to you: use it to
-take a project out of a group. The project keeps its id, tasks, notes, comments, links and
+`projects move` gives a project that you own to a group that you own, or to a user: use it
+to take a project out of a group or to hand it over. The user does not confirm, and the
+previous owner loses the owner access. The project keeps its id, tasks, notes, comments, links and
 directories; its name changes, for example from `alice/my-project` to `team/my-project`, and
 the old name stops working. An owner that already has a project with the same slug refuses
 it. `init NAME --owner GROUP` creates the project in a group from the start.

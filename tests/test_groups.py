@@ -332,10 +332,7 @@ async def test_group_deletion_over_mcp(backlog: Backlog) -> None:
         await call(bob, "group_member_remove", group="team", principal="bob")
         # A project of the group blocks the delete; the error names it.
         assert "team/board" in await refused(alice, "group_delete", group="team")
-        # Move the project out of the group to alice; another user is refused for now.
-        assert "only to you" in await refused(
-            alice, "project_save", project="team/board", owner="bob"
-        )
+        # Move the project out of the group to alice.
         moved = await call(alice, "project_save", project="team/board", owner="alice")
         assert (moved["id"], moved["full_name"]) == (board["id"], "alice/board")
         members = await call(alice, "project_members", project="alice/board")
@@ -369,3 +366,41 @@ async def test_group_list_shows_the_projects_of_each_group(backlog: Backlog) -> 
             ("alice/roadmap", "editor"),
             ("team/board", "owner"),
         ]
+
+
+async def test_a_project_owner_gives_a_project_to_another_user(backlog: Backlog) -> None:
+    app = httpd.application(backlog, basic=["alice:password", "bob:password", "carol:password"])
+    async with (
+        TestServer(app) as server,
+        account(server, "alice") as alice,
+        account(server, "bob") as bob,
+        account(server, "carol") as carol,
+    ):
+        project = await call(alice, "project_save", root="", name="Handover")
+        task = await call(alice, "task_add", project=project["full_name"], title="Keep me")
+        await call(alice, "project_share", project=project["full_name"], principal="carol")
+        # A reader cannot give the project away; a new project cannot be made for someone else.
+        assert "owner" in await refused(
+            carol, "project_save", project=project["full_name"], owner="bob"
+        )
+        assert "new project" in await refused(
+            alice, "project_save", root="", name="Gift", owner="bob"
+        )
+        assert "no user or group" in await refused(
+            alice, "project_save", project=project["full_name"], owner="nobody"
+        )
+        moved = await call(alice, "project_save", project=project["full_name"], owner="bob")
+        assert (moved["id"], moved["full_name"]) == (project["id"], "bob/handover")
+        # bob owns it and sees the task; alice lost her owner access; carol keeps her share.
+        assert (await call(bob, "task_get", id=task["id"]))["project"] == "bob/handover"
+        members = await call(bob, "project_members", project="bob/handover")
+        assert sorted((m["handle"], m["role"]) for m in members["items"]) == [
+            ("bob", "owner"),
+            ("carol", "reader"),
+        ]
+        assert (await call(alice, "project_list", all_computers=True))["items"] == []
+        # bob has the slug now: another project of that name cannot come to him.
+        again = await call(alice, "project_save", root="", name="Handover")
+        assert "already has" in await refused(
+            alice, "project_save", project=again["full_name"], owner="bob"
+        )
