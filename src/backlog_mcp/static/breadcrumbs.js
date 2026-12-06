@@ -1,7 +1,23 @@
 import { el, link, projectRoute, memoryRoute, taskRoute } from "./dom.js";
 
+/** The two roots of the trail: Projects and Groups. The root of the current page is marked. */
+function roots(target) {
+  const groups = target.kind === "groups";
+  const root = (label, href, active) =>
+    active && !target.group && (groups || target.kind === "projects")
+      ? el("span", { "aria-current": "page" }, label)
+      : link(label, href);
+  return el(
+    "li",
+    { class: "crumb-roots" },
+    root("Projects", "/ui/", !groups),
+    el("span", { class: "crumb-divider", "aria-hidden": "true" }, "|"),
+    root("Groups", "/ui/?view=groups", groups),
+  );
+}
+
 export function breadcrumbs(target, project) {
-  const items = [{ label: "Projects", href: "/ui/" }];
+  const items = [];
   if (project) items.push({ label: project, href: projectRoute(project) });
   switch (target.kind) {
     case "tasks":
@@ -17,7 +33,6 @@ export function breadcrumbs(target, project) {
       items.push({ label: "Settings" });
       break;
     case "groups":
-      items.push({ label: "Groups", href: "/ui/?view=groups" });
       if (target.group) items.push({ label: target.group });
       break;
     case "board":
@@ -45,6 +60,7 @@ export function breadcrumbs(target, project) {
   return el(
     "ol",
     {},
+    roots(target),
     ...items.map((item, index) =>
       el(
         "li",

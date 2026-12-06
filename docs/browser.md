@@ -37,7 +37,6 @@ The start page lists your projects with their open and total task counts.
 - **New project** creates a project. A person who owns a group chooses the owner: the person,
   or the group.
 - **All tasks**, **My assignments** and **Statistics** show tasks across projects.
-- **Groups** lists your groups.
 - The scope selector chooses the computer: all computers, this computer, or a computer by name.
 - **Include archived** also shows archived projects.
 
@@ -52,7 +51,8 @@ stops working.
 
 ## Groups
 
-**Groups** lists your groups with their members. A group page shows each member with a role.
+**Groups**, next to **Projects** at the start of the breadcrumbs, lists your groups with their
+members. A group page shows each member with a role.
 Group owners add members, change roles and remove members; any member can leave. **New group**
 creates a group, and you become its owner.
 

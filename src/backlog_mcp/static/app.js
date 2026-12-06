@@ -319,8 +319,7 @@ async function projects(target) {
         el("span", { "aria-current": "page" }, "Projects"),
         link("All tasks", "/ui/?view=tasks"),
         link("My assignments", "/ui/?view=assigned"),
-        link("Statistics", "/ui/?view=stats"),
-        link("Groups", "/ui/?view=groups")),
+        link("Statistics", "/ui/?view=stats")),
       filters),
     el("div", { class: "projects" }, ...data.items.map(p => linkNode(p))));
 }
