@@ -17,9 +17,14 @@ try {
 
   const mac = (platform || await page.evaluate(() => navigator.platform)).startsWith("Mac");
   const button = page.locator("#search-open");
+  const hint = button.locator("kbd");
   const dialog = page.locator("#search-dialog");
   const query = page.locator("#search-query");
-  assert.equal(await button.locator("kbd").textContent(), mac ? "⌘ K" : "Ctrl K");
+  assert.equal(await hint.textContent(), mac ? "⌘ K" : "Ctrl K");
+  for (const width of [1280, 600, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await hint.isVisible(), `Search shortcut is hidden at ${width}px`);
+  }
   assert.equal(await button.getAttribute("aria-keyshortcuts"), mac ? "Meta+K" : "Control+K");
 
   await page.keyboard.press(mac ? "Meta+k" : "Control+k");

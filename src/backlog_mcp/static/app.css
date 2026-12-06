@@ -781,6 +781,11 @@ dialog > button + button {
   kbd {
     display: none;
   }
+  #search-open kbd {
+    display: inline;
+    margin-left: 0;
+    white-space: nowrap;
+  }
   main {
     padding: 22px 16px;
   }
