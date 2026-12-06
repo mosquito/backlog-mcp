@@ -9,6 +9,9 @@ Begin with `project_board(project=<absolute local path>)`. Verify principal and 
 If the binding is missing or wrong, use project_list, including all_computers=true,
 before registering an existing logical project with project_save(project, root).
 Do not access paths belonging to another computer.
+project_unbind(project, root) removes your own binding on this computer ("" for the
+binding without a path); the project and other bindings stay. Remove stale bindings
+instead of letting them pile up.
 
 Projects are private until shared. Owners manage sharing and deletion;
 editors change content; readers read. project_members shows roles and roots;

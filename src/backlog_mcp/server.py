@@ -816,6 +816,15 @@ class SaveProject(BaseModel):
     )
 
 
+class UnbindProject(ProjectRef):
+    root: str = Field(
+        description=(
+            'The directory of your binding on this computer to remove; "" for the binding '
+            "without a path."
+        )
+    )
+
+
 class DeleteProject(BaseModel):
     project: str = Field(
         description="Project owner/slug, unique short slug, #id, or explicit path."
@@ -1223,6 +1232,23 @@ async def project_save(
         embeddings.invalidate(backlog)
     await changed(project_event(project, Action.UPDATED, computer=backlog.computer))
     return project_out(project, computer=backlog.computer, principal=backlog.principal)
+
+
+@registry.tool(icons=[Icons.XMARK])
+async def project_unbind(
+    args: UnbindProject, backlog: Backlog, connection: Connection, transaction: Transaction
+) -> ProjectOut:
+    """Remove your binding of a project to a directory on this computer. The project, its tasks
+    and memory, and the bindings of other people and computers stay.
+    Read backlog://guide/projects for rules."""
+    project = await backlog.resolve(args.project)
+    root = str(backlog.absolute(args.root)) if args.root else ""
+    async with transaction:
+        updated = await scope.remove_root(
+            connection, backlog.actor, project.id, computer=backlog.computer, root=root
+        )
+    await changed(project_event(updated, Action.UPDATED, computer=backlog.computer))
+    return project_out(updated, computer=backlog.computer, principal=backlog.principal)
 
 
 @registry.tool(

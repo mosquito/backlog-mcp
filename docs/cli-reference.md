@@ -191,6 +191,7 @@ and `min_score` is `--min-score`. The command sends one formulation.
 | `projects delete` | `pd` | `TARGET`, `-y`/`--yes` |
 | `projects members` | `pm` | `TARGET` |
 | `projects move` | `pv` | `TARGET OWNER` |
+| `projects unbind` | `pb` | `TARGET DIRECTORY` |
 | `projects share` | `ps` | `TARGET PRINCIPAL`, `--role reader` or `editor` |
 | `projects unshare` | `px` | `TARGET PRINCIPAL` |
 | `board` | `bo` | `[PROJECT]`; omit it for the selected project |
@@ -216,6 +217,10 @@ take a project out of a group. The project keeps its id, tasks, notes, comments,
 directories; its name changes, for example from `alice/my-project` to `team/my-project`, and
 the old name stops working. An owner that already has a project with the same slug refuses
 it. `init NAME --owner GROUP` creates the project in a group from the start.
+
+`projects unbind` removes your binding of the project to a directory on this computer;
+`""` removes the binding without a path. The project, its tasks and notes, and the bindings of
+other people and computers stay.
 
 `board` shows the project description, its directories, task counts, and the ready and
 claimed tasks. It also prints the global notes in full.

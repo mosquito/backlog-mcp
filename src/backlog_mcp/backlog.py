@@ -827,6 +827,40 @@ async def add_root(
     return project
 
 
+async def remove_root(
+    connection: Connection,
+    actor: Actor,
+    project_id: int,
+    *,
+    computer: str,
+    root: Path | str,
+) -> Project:
+    """Remove a binding of the actor on one computer. The project, its data and the bindings of
+    other people and computers stay. The last binding can go too.
+    """
+    await require(connection, actor, project_id)
+    found = await QUERIES.existing_root(
+        connection,
+        project_id=project_id,
+        principal=actor.principal,
+        computer=computer,
+        root=str(root),
+    )
+    if found is None:
+        shown = str(root) or "the empty root"
+        raise LookupError(f"you have no binding {shown!r} on {computer!r} for this project")
+    await QUERIES.delete_root(
+        connection,
+        project_id=project_id,
+        principal=actor.principal,
+        computer=computer,
+        root=str(root),
+    )
+    project = await read_project(connection, actor, project_id)
+    assert project is not None, "the project just updated is gone"
+    return project
+
+
 async def project_contents(
     connection: Connection, actor: Actor, project_id: int
 ) -> ProjectContents:

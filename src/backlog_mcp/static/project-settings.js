@@ -88,6 +88,10 @@ export async function projectSettings(project, actions) {
             el("span", { class: "muted" }, "Path"),
             el("code", {}, binding.slice(colon + 1) || "No local path"),
           ),
+          // Only the own binding of this computer can be removed.
+          actor === principal
+            ? button("Remove", () => unbind(binding.slice(colon + 1)))
+            : null,
         );
       }),
     );
@@ -115,6 +119,18 @@ export async function projectSettings(project, actions) {
           role: role.value,
         });
         show(data);
+      },
+    });
+  }
+  async function unbind(root) {
+    await modal({
+      title: "Remove binding",
+      description: `Remove the binding of ${project} to ${root || "no local path"} on this computer? Tasks, notes and other bindings stay.`,
+      action: "Remove binding",
+      danger: true,
+      onSubmit: async () => {
+        await call("project_unbind", { project, root });
+        show(await call("project_members", { project }));
       },
     });
   }

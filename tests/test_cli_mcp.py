@@ -447,3 +447,13 @@ async def test_group_deletion_from_the_cli(
     assert code == 1 and "team/team-board" in output
     assert (await remote("projects", "move", "team/team-board", "tester"))[0] == 0
     assert (await remote("groups", "delete", "team", "-y"))[0] == 0
+
+
+async def test_unbind_a_directory_from_the_cli(remote: RemoteRunner, backlog: Backlog) -> None:
+    assert (await remote("task", "add", "Bound work"))[0] == 0
+    code, output = await remote("projects", "unbind", "client-workspace", str(remote.root))
+    assert code == 0 and "removed" in output, output
+    project = await scope.project_by_slug(await backlog.open(), backlog.actor, "client-workspace")
+    assert project is not None and project.roots == []
+    code, output = await remote("pr", "pb", "client-workspace", str(remote.root))
+    assert code == 1 and "no binding" in output

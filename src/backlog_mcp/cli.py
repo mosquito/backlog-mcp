@@ -944,6 +944,27 @@ class ProjectMove(Command):
         return 0
 
 
+class ProjectUnbind(Command):
+    """Remove your binding of a project to a directory on this computer."""
+
+    target: str = argclass.Argument("target", help="Project slug, or a path inside it")
+    #: Not `root`: the root parser has --root, and one name holds one value.
+    directory: str = argclass.Argument(
+        "directory", help='The bound directory; "" for the binding without a path'
+    )
+
+    async def __call__(self) -> int:
+        root = str(Path(self.directory).expanduser().absolute()) if self.directory else ""
+        project = await self.connection.call(
+            ProjectOut, "project_unbind", project=self.target, root=root
+        )
+        note(
+            f"removed {root or 'the empty root'!r} of {project.full_name!r} on "
+            f"{self.connection.computer}"
+        )
+        return 0
+
+
 class ProjectMembers(Command):
     """Show the people and the groups with direct access to a project."""
 
@@ -1085,6 +1106,9 @@ class Projects(Command):
     update = ProjectUpdate(aliases=["pu"], help="Set or clear the project language preference")
     members = ProjectMembers(aliases=["pm"], help="Show the people and groups with access")
     move = ProjectMove(aliases=["pv"], help="Give a project to a group that you own, or to you")
+    unbind = ProjectUnbind(
+        aliases=["pb"], help="Remove your binding of a directory on this computer"
+    )
     share = ProjectShare(aliases=["ps"], help="Give a user or a group access")
     unshare = ProjectUnshare(aliases=["px"], help="Remove the direct access of a user or a group")
     delete = ProjectDelete(

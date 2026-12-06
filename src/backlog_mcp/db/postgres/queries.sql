@@ -589,3 +589,7 @@ DELETE FROM project_members WHERE principal = :principal;
 
 -- name: delete_group(identity)!
 DELETE FROM principals WHERE identity = :identity AND kind = 'group';
+
+-- name: delete_root(project_id, principal, computer, root)!
+DELETE FROM project_roots WHERE project_id = :project_id AND principal = :principal AND
+    computer = :computer AND root = :root;
