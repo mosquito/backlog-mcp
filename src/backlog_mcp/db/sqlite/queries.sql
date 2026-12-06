@@ -170,16 +170,18 @@ AND (:computer IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer)) ORDER BY
     p.archived, p.slug;
 
--- name: search_projects(match, principal, computer, project_id, limit)
+-- name: search_projects(match, scan, principal, computer, project_id)
+-- Candidates of a quoted text search; Python checks the expression, ranks and limits.
 SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS total_tasks,
 (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status IN ('todo', 'doing',
-    'blocked')) AS open_tasks FROM projects p JOIN projects_fts ON projects_fts.rowid = p.id
-WHERE projects_fts MATCH :match AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id =
-    p.id AND m.principal = :principal) AND (p.archived = 0)
+    'blocked')) AS open_tasks FROM projects p
+WHERE (:scan OR (:match IS NOT NULL AND p.id IN (SELECT rowid FROM projects_fts
+    WHERE projects_fts MATCH :match)))
+AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+AND (p.archived = 0)
 AND (:computer IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
-AND (:project_id IS NULL OR p.id = :project_id)
-ORDER BY bm25(projects_fts), p.id LIMIT :limit;
+AND (:project_id IS NULL OR p.id = :project_id);
 
 -- name: computers(principal)
 SELECT DISTINCT r.computer FROM project_roots r JOIN projects p ON p.id = r.project_id
@@ -305,14 +307,14 @@ AND (:priority IS NULL OR t.priority = :priority)
 AND (:task_id IS NULL OR c.task_id = :task_id)
 AND (NOT :exclude_deleted OR t.status != 'deleted') ORDER BY c.created_at, c.id LIMIT :limit;
 
--- name: search_comments(match, principal, project_id, computer, statuses, tag, priority, task_id, exclude_deleted, limit)
+-- name: search_comments(match, scan, principal, project_id, computer, statuses, tag, priority, task_id, exclude_deleted)
+-- Candidates of a quoted text search; Python checks the expression, ranks and limits.
 SELECT c.*, t.assigned AS task_assigned, t.project_id, (SELECT handle FROM principals WHERE identity
-    = p.owner) || '/' || p.slug AS project, snippet(comments_fts, 0, '[', ']', '…', 16) AS snippet
-    FROM task_comments c
+    = p.owner) || '/' || p.slug AS project FROM task_comments c
 JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = t.project_id
-JOIN comments_fts ON c.id = comments_fts.rowid
-WHERE comments_fts MATCH :match AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id =
-    p.id AND m.principal = :principal)
+WHERE (:scan OR (:match IS NOT NULL AND c.id IN (SELECT rowid FROM comments_fts
+    WHERE comments_fts MATCH :match)))
+AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (:project_id IS NULL OR t.project_id = :project_id)
 AND (:computer IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
@@ -320,8 +322,7 @@ AND (:statuses IS NULL OR t.status IN (SELECT value FROM json_each(:statuses)))
 AND (:tag IS NULL OR (',' || t.tags || ',') LIKE :tag)
 AND (:priority IS NULL OR t.priority = :priority)
 AND (:task_id IS NULL OR c.task_id = :task_id)
-AND (NOT :exclude_deleted OR t.status != 'deleted')
-ORDER BY bm25(comments_fts), c.created_at, c.id LIMIT :limit;
+AND (NOT :exclude_deleted OR t.status != 'deleted');
 
 -- name: tasks(principal, project_id, computer, statuses, tag, priority, ordering, limit, offset)
 SELECT t.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
@@ -349,21 +350,20 @@ AND (:statuses IS NULL OR t.status IN (SELECT value FROM json_each(:statuses)))
 AND (:tag IS NULL OR (',' || t.tags || ',') LIKE :tag)
 AND (:priority IS NULL OR t.priority = :priority);
 
--- name: search_tasks(match, principal, project_id, computer, statuses, tag, priority, exclude_deleted, limit)
-SELECT t.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project,
-    snippet(tasks_fts, 1, '[', ']', '…', 10) AS snippet FROM tasks t JOIN projects p ON p.id =
-    t.project_id
-JOIN tasks_fts ON tasks_fts.rowid = t.id
-WHERE tasks_fts MATCH :match AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id
-    AND m.principal = :principal)
+-- name: search_tasks(match, scan, ids, principal, project_id, computer, statuses, tag, priority, exclude_deleted)
+-- Candidates of a quoted text search; Python checks the expression, ranks and limits.
+SELECT t.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
+    FROM tasks t JOIN projects p ON p.id = t.project_id
+WHERE (:scan OR t.id IN (SELECT value FROM json_each(:ids))
+    OR (:match IS NOT NULL AND t.id IN (SELECT rowid FROM tasks_fts WHERE tasks_fts MATCH :match)))
+AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (:project_id IS NULL OR t.project_id = :project_id)
 AND (:computer IS NULL OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
 AND (:statuses IS NULL OR t.status IN (SELECT value FROM json_each(:statuses)))
 AND (:tag IS NULL OR (',' || t.tags || ',') LIKE :tag)
 AND (:priority IS NULL OR t.priority = :priority)
-AND (NOT :exclude_deleted OR t.status != 'deleted')
-ORDER BY bm25(tasks_fts), t.priority, t.id DESC LIMIT :limit;
+AND (NOT :exclude_deleted OR t.status != 'deleted');
 
 -- name: tags(principal, project_id, computer, statuses, tag, priority)
 SELECT t.tags FROM tasks t JOIN projects p ON p.id = t.project_id
@@ -440,20 +440,19 @@ AND EXISTS (SELECT 1 FROM project_members m
     WHERE m.project_id = p.id AND m.principal = :principal)
 ORDER BY n.updated_at DESC, n.id DESC;
 
--- name: search_notes(match, principal, project_id, computer, shared, tag, limit)
-SELECT n.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project,
-    snippet(notes_fts, 1, '[', ']', '…', 10) AS snippet FROM notes n JOIN projects p ON p.id =
-    n.project_id
-JOIN notes_fts ON notes_fts.rowid = n.id
-WHERE notes_fts MATCH :match AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id
-    AND m.principal = :principal)
+-- name: search_notes(match, scan, principal, project_id, computer, shared, tag)
+-- Candidates of a quoted text search; Python checks the expression, ranks and limits.
+SELECT n.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
+    FROM notes n JOIN projects p ON p.id = n.project_id
+WHERE (:scan OR (:match IS NOT NULL AND n.id IN (SELECT rowid FROM notes_fts
+    WHERE notes_fts MATCH :match)))
+AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
 AND (n.shared = 1 OR n.created_principal = :principal)
 AND (:project_id IS NULL OR n.project_id = :project_id OR n.global_scope = 1)
 AND (:computer IS NULL OR n.global_scope = 1 OR EXISTS (SELECT 1 FROM project_roots r
     WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
 AND (:shared IS NULL OR n.shared = :shared)
-AND (:tag IS NULL OR (',' || n.tags || ',') LIKE :tag)
-ORDER BY bm25(notes_fts), n.updated_at DESC LIMIT :limit;
+AND (:tag IS NULL OR (',' || n.tags || ',') LIKE :tag);
 
 -- name: linked_tasks(task_id, project_id)
 SELECT DISTINCT t.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS

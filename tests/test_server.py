@@ -276,7 +276,6 @@ async def test_move_preserves_task_and_changes_project_counts(client: BaseClient
     assert history["items"][0]["body"] == f"Moved: {task['project']} → {other['full_name']}"
 
 
-@pytest.mark.text_search
 async def test_search_prefixes_closed_tasks_and_updated_index(client: BaseClient) -> None:
     task = await call(
         client,
@@ -295,7 +294,7 @@ async def test_search_prefixes_closed_tasks_and_updated_index(client: BaseClient
     assert (await call(client, "search", query=['"auth"*'], all_projects=True))["count"] == 2
     malformed = await client.call_tool("search", {"query": ['" OR *']})
     assert malformed.is_error
-    assert "Invalid FTS5 expression" in str(malformed.content)
+    assert "Invalid text search expression" in str(malformed.content)
 
     await call(client, "task_update", id=task["id"], title="Login", body="", tags=[])
     assert (await call(client, "search", query=['"auth"*'], min_score=1))["count"] == 0
@@ -569,18 +568,17 @@ async def test_notes_save_replace_rename_and_append(client: BaseClient) -> None:
     assert (await call(client, "stats"))["memory"] == 1
 
 
-@pytest.mark.text_search
 async def test_search_covers_tasks_and_notes_together(client: BaseClient) -> None:
     task = await call(client, "task_add", title="Move the dev vm", status="done")
     saved = await call(client, "memory_save", title="dev vm", body="host: vm-3.internal")
     await call(client, "memory_save", title="staging", body="https://staging.example")
 
-    found = await call(client, "search", query=['"vm"'], limit=1)
+    found = await call(client, "search", query=['" vm"'], limit=1)
     assert found["count"] == 2
     assert [item["id"] for item in found["tasks"]] == [task["id"]]
     assert [item["id"] for item in found["memory"]] == [saved["id"]]
     #: The excerpt marks the hit, and the id is what a task body links to as `note #id`.
-    assert "[vm]" in found["memory"][0]["snippet"]
+    assert "[ vm]" in found["memory"][0]["snippet"]
     assert (await call(client, "search", query=["vm"], status=["todo"]))["tasks"] == []
     assert (await call(client, "search", query=["staging"]))["memory"][0]["title"] == "staging"
     assert (await call(client, "search", query=["nothing here"], min_score=1))["count"] == 0
@@ -589,7 +587,6 @@ async def test_search_covers_tasks_and_notes_together(client: BaseClient) -> Non
     assert (await call(client, "search", query=['"port"']))["memory"][0]["id"] == saved["id"]
 
 
-@pytest.mark.text_search
 async def test_shared_notes_stay_in_their_project(client: BaseClient) -> None:
     other = await call(client, "project_save", root="../other", name="Other")
     theirs = await call(
@@ -762,7 +759,6 @@ async def test_note_delete_without_elicitation(client: BaseClient, backlog: Back
     assert await operations.read_note(await backlog.open(), backlog.actor, saved["id"]) is None
 
 
-@pytest.mark.text_search
 async def test_search_separates_quoted_text_and_vector_matches(client: BaseClient) -> None:
     lexical = await call(client, "task_add", title="Password rotation", body="Rotate password")
     semantic = await call(client, "task_add", title="Сбросить пароль")

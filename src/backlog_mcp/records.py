@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from enum import Enum
@@ -35,14 +34,6 @@ def check_note(body: str) -> None:
     """Refuse a body longer than `NOTE_LIMIT`, before anything is written."""
     if len(body) > NOTE_LIMIT:
         raise ValueError(f"a note holds at most {NOTE_LIMIT} characters, this one has {len(body)}")
-
-
-def match_query(text: str) -> str:
-    """Turn user text into an FTS5 prefix query where every token must match.
-
-    Quoting each token keeps FTS5 operators out of the query, so no input is a syntax error.
-    """
-    return " ".join(f'"{token}"*' for token in re.findall(r"\w+", text))
 
 
 def assignment_pattern(prefix: str) -> str:

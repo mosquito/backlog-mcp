@@ -8,6 +8,7 @@ import logging
 import time
 from collections.abc import Iterable, Sequence
 from contextvars import ContextVar
+from dataclasses import replace
 from importlib.resources import files
 from typing import Any, Literal
 
@@ -41,7 +42,7 @@ from .backlog import (
     slugs,
 )
 from .computer import hostname
-from .db import QUERIES, Connection, ProtocolStorage, Transaction
+from .db import QUERIES, Connection, ProtocolStorage, Transaction, text_match
 from .models import (
     CLOSED_STATUSES,
     EVENT_KEY,
@@ -98,12 +99,12 @@ from .records import (
     assignment_pattern,
     check_note,
     join_tags,
-    match_query,
     split_tags,
     to_note,
     to_project,
     to_task,
 )
+from .textsearch import Document, Node, parse, positive, rank, snippet, words
 from .version import VERSION
 
 log = logging.getLogger(__name__)
@@ -2027,18 +2028,31 @@ async def search_projects(
     raw: bool = False,
     limit: int = 20,
 ) -> list[Project]:
-    match = query if raw else match_query(query)
-    if not match:
+    node = expression(query, raw=raw)
+    if node is None:
         return []
+    match, scan = candidates(connection, node, numbered=False)[1:]
     rows = QUERIES.search_projects(
         connection,
         match=match,
+        scan=scan,
         project_id=project_id,
         computer=computer,
         principal=actor.principal,
-        limit=limit,
     )
-    return await attach_roots(connection, actor, [to_project(row) async for row in rows])
+    found = rank(
+        node,
+        [to_project(row) async for row in rows],
+        lambda project: Document(
+            project.id,
+            (project.slug, project.name, project.description),
+            PROJECT_WEIGHTS,
+            False,
+            project.updated_at,
+        ),
+        limit,
+    )
+    return await attach_roots(connection, actor, found)
 
 
 async def board(
@@ -2459,14 +2473,22 @@ async def read_comments(
         priority=None,
     )
     parameters.update(task_id=task_id, exclude_deleted=task_id is None and not status, limit=limit)
-    if query is not None:
-        match = query if raw else match_query(query)
-        if not match:
-            return []
-        rows = QUERIES.search_comments(connection, match=match, **parameters)
-    else:
+    if query is None:
         rows = QUERIES.comments(connection, **parameters)
-    return [Comment(**dict(row)) async for row in rows]
+        return [Comment(**dict(row)) async for row in rows]
+    node = expression(query, raw=raw)
+    if node is None:
+        return []
+    match, scan = candidates(connection, node, numbered=False)[1:]
+    del parameters["limit"]
+    rows = QUERIES.search_comments(connection, match=match, scan=scan, **parameters)
+    found = rank(
+        node,
+        [Comment(**dict(row)) async for row in rows],
+        lambda comment: Document(comment.id, (comment.body,), (1.0,), False, comment.created_at),
+        limit,
+    )
+    return [replace(comment, snippet=snippet(comment.body, node)) for comment in found]
 
 
 def filters(
@@ -2552,9 +2574,10 @@ async def search_tasks(
     raw: bool = False,
     limit: int = 20,
 ) -> list[Task]:
-    match = query if raw else match_query(query)
-    if not match:
+    node = expression(query, raw=raw)
+    if node is None:
         return []
+    ids, match, scan = candidates(connection, node, numbered=True)
     parameters = filters(
         connection,
         actor,
@@ -2568,10 +2591,41 @@ async def search_tasks(
         connection,
         **parameters,
         match=match,
+        scan=scan,
+        ids=json.dumps(ids),
         exclude_deleted=status is None,
-        limit=limit,
     )
-    return [to_task(row) async for row in rows]
+    found = rank(
+        node,
+        [to_task(row) async for row in rows],
+        lambda task: Document(
+            task.id, (task.title, task.body, join_tags(task.tags)), WEIGHTS, True, task.updated_at
+        ),
+        limit,
+    )
+    return [replace(task, snippet=snippet(task.body, node)) for task in found]
+
+
+#: BM25 weights of the title, the body and the tags.
+WEIGHTS = (3.0, 1.0, 2.0)
+#: BM25 weights of the slug, the name and the description of a project.
+PROJECT_WEIGHTS = (3.0, 3.0, 1.0)
+
+
+def expression(query: str, *, raw: bool) -> Node | None:
+    """A quoted expression when `raw`, else plain words that must all match."""
+    return parse(query) if raw else words(query)
+
+
+def candidates(
+    connection: Connection, node: Node, *, numbered: bool
+) -> tuple[list[int], str | None, bool]:
+    """Record numbers, and the arguments of the engine query that finds the other terms."""
+    terms = positive(node)
+    ids = [term.number for term in terms if numbered and term.number is not None]
+    texts = [term.text for term in terms if not (numbered and term.number is not None)]
+    match, scan = text_match(connection, texts)
+    return ids, match, scan
 
 
 async def read_tags(
@@ -2825,11 +2879,20 @@ async def search_notes(
     raw: bool = False,
     limit: int = 20,
 ) -> list[Note]:
-    match = query if raw else match_query(query)
-    if not match:
+    node = expression(query, raw=raw)
+    if node is None:
         return []
+    match, scan = candidates(connection, node, numbered=False)[1:]
     parameters = note_filters(
         connection, actor, project_id=project_id, tag=tag, shared=shared, computer=computer
     )
-    rows = QUERIES.search_notes(connection, **parameters, match=match, limit=limit)
-    return [to_note(row) async for row in rows]
+    rows = QUERIES.search_notes(connection, **parameters, match=match, scan=scan)
+    found = rank(
+        node,
+        [to_note(row) async for row in rows],
+        lambda note: Document(
+            note.id, (note.title, note.body, join_tags(note.tags)), WEIGHTS, False, note.updated_at
+        ),
+        limit,
+    )
+    return [replace(note, snippet=snippet(note.body, node)) for note in found]

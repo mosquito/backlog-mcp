@@ -11,7 +11,6 @@ from backlog_mcp.backlog import Backlog
 from backlog_mcp.models import Status
 
 
-@pytest.mark.text_search
 async def test_literal_search_skips_model_and_applies_filters(
     backlog: Backlog, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -56,18 +55,17 @@ async def test_literal_search_skips_model_and_applies_filters(
     assert (await find('"login" NOT "legacy"')).count == 1
     assert (await find('"login" OR "authentication"')).count == 3
     assert (await find('("login" OR "authentication") AND "tok"*')).count == 2
-    assert (await find('NEAR("login" "token", 0)')).count == 1
-    assert (await find('tags:"ui"', status=[Status.DONE])).count == 1
+    assert (await find('"login" "token"')).count == 2
+    assert (await find('"login"', tag="ui", status=[Status.DONE])).count == 1
     assert (await find('"login token"', status=[Status.DELETED])).count == 1
     assert (await find('"login"', tag="api")).count == 0
     assert (await find('"login"', limit=1)).count == 1
     assert (await find('"nothing"')).count == 0
-    for query in ['"unterminated', '("login" OR)', '"', 'unknown:"login"']:
-        with pytest.raises(ValueError, match="FTS5"):
+    for query in ['"unterminated', '("login" OR)', '"', 'unknown:"login"', 'NEAR("a" "b")']:
+        with pytest.raises(ValueError, match="Invalid text search expression"):
             await find(query)
 
 
-@pytest.mark.text_search
 async def test_literal_search_respects_project_and_principal(backlog: Backlog) -> None:
     project, _ = await backlog.current()
     other = await backlog.create(backlog.cwd.parent / "other")
@@ -96,7 +94,6 @@ async def test_literal_search_respects_project_and_principal(backlog: Backlog) -
     assert result.count == 0
 
 
-@pytest.mark.text_search
 async def test_documented_literal_examples(backlog: Backlog) -> None:
     project, _ = await backlog.current()
     connection = await backlog.open()
@@ -109,8 +106,10 @@ async def test_documented_literal_examples(backlog: Backlog) -> None:
         "legacy token",
         "password reset",
         "token reset",
-        "say hello now",
+        'say "hello" now',
         "payload",
+        "Caf\u00e9 menu",
+        "vm-3.internal host",
     ]
     for title in titles:
         await mutate(
@@ -124,29 +123,32 @@ async def test_documented_literal_examples(backlog: Backlog) -> None:
             ),
             backlog.transaction,
         )
-    exact = {"token", "refresh token", "legacy token", "token reset", "payload"}
-    prefix = exact | {"tokens", "tokenizer", "refresh tokens"}
+    #: A quoted text matches a substring of any field: tokens and tokenizer too.
+    token = {
+        "token",
+        "tokens",
+        "tokenizer",
+        "refresh token",
+        "refresh tokens",
+        "legacy token",
+        "token reset",
+        "payload",
+    }
     cases = {
-        '"token"': exact,
-        '"token*"': exact,
-        '"refresh token"': {"refresh token"},
-        '"refresh token"*': {"refresh token", "refresh tokens"},
-        '"token"*': prefix,
-        '"token" "refresh"': {"refresh token"},
-        '"token" AND "refresh"': {"refresh token"},
-        '"token" OR "password"': exact | {"password reset"},
-        '"token" NOT "legacy"': exact - {"legacy token"},
+        '"token"': token,
+        '"TOKEN"': token,
+        '"cafe"': {"Caf\u00e9 menu"},
+        '"refresh token"': {"refresh token", "refresh tokens"},
+        '"token" "refresh"': {"refresh token", "refresh tokens"},
+        '"token" AND "refresh"': {"refresh token", "refresh tokens"},
+        '"token" OR "password"': token | {"password reset"},
+        '"token" NOT "legacy"': token - {"legacy token"},
         '("token" OR "password") AND "reset"': {"token reset", "password reset"},
-        '"refresh" + "token"': {"refresh token"},
-        'NEAR("refresh" "token", 5)': {"refresh token"},
-        'NEAR("refresh" "token")': {"refresh token"},
-        '^"token"': {"token", "token reset", "payload"},
-        'title:"token"': exact - {"payload"},
-        'title:("token" OR "password")': (exact - {"payload"}) | {"password reset"},
-        '{title body}:"token"': exact,
-        '-tags:"token"': exact,
-        'tags:"web-ui"': {"payload"},
-        '"say ""hello"" now"': {"say hello now"},
+        '"vm-3.internal"': {"vm-3.internal host"},
+        '"say ""hello"" now"': {'say "hello" now'},
+        '"token"*': token,
+        '"123"': set(),
+        '"123" OR "122"': set(),
     }
     for query, expected in cases.items():
         assert f"`{query}`" in guidance.read("search")
@@ -182,7 +184,6 @@ def test_query_modes(query: str, text: str | None, vector: str | None) -> None:
     assert embeddings.split_query(query) == (text, vector)
 
 
-@pytest.mark.text_search
 async def test_mixed_search_routes_queries_and_merges_without_duplicates(
     backlog: Backlog, monkeypatch: pytest.MonkeyPatch
 ) -> None:

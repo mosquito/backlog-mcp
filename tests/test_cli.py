@@ -206,7 +206,6 @@ def test_aliases_are_unique_and_show_the_same_help(capsys: pytest.CaptureFixture
     check(root, [], [])
 
 
-@pytest.mark.text_search
 def test_add_list_search_and_close_one_task(run: Runner) -> None:
     code, output = run("task", "add", "Ship", "the", "release", "-t", "ops", "-t", "urgent-ish")
     assert code == 0
@@ -963,7 +962,6 @@ def test_note_group_prints_its_help_and_opens_nothing(run: Runner, command: str)
     assert not run.served
 
 
-@pytest.mark.text_search
 def test_notes_add_replace_append_search_and_show(run: Runner) -> None:
     code, output = run("memory", "add", "dev", "vm", "-b", "host: vm-3.internal", "-t", "infra")
     assert code == 0
@@ -986,13 +984,14 @@ def test_notes_add_replace_append_search_and_show(run: Runner) -> None:
     assert "dev vm" in output
 
     run("task", "add", "Move the vm, see note #1")
-    code, output = run("search", '"vm"')
+    #: A quoted text has at least 3 characters, so the space is part of the text.
+    code, output = run("search", '" vm"')
     assert code == 0
-    assert "1 task match(es) for '\"vm\"' in stdio-user/workspace" in output
-    assert "1 note match(es) for '\"vm\"' in stdio-user/workspace" in output
+    assert "1 task match(es) for '\" vm\"' in stdio-user/workspace" in output
+    assert "1 note match(es) for '\" vm\"' in stdio-user/workspace" in output
     #: The title column keeps the title; the excerpt with the hit is the `match` column.
     assert "dev vm" in output
-    assert "[vm]" in output
+    assert "[ vm]" in output
 
     code, output = run("memory", "show", "1")
     assert code == 0

@@ -37,7 +37,6 @@ def test_computer_defaults_to_current_hostname(
     assert not list(tmp_path.iterdir())
 
 
-@pytest.mark.text_search
 async def test_one_project_has_roots_on_several_computers(tmp_path: Path, db: Database) -> None:
     store = Backlog(db, computer="desk")
     root = "/home/me/work"

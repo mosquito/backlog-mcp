@@ -12,7 +12,6 @@ from test_tenants import account
 from backlog_mcp import embeddings, httpd
 
 
-@pytest.mark.text_search
 @pytest.mark.parametrize("adapter", AdapterSet.default().versions)
 async def test_memory_sharing_and_scope(backlog, adapter):
     async with (

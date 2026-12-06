@@ -130,8 +130,6 @@ def db_setting(engine: str, tmp_path: Path, request: pytest.FixtureRequest) -> I
     if engine == "sqlite":
         yield str(tmp_path / "backlog.sqlite3")
         return
-    if request.node.get_closest_marker("text_search"):
-        pytest.skip("PostgreSQL text search comes with the trigram search task")
     import psycopg
     from psycopg import sql
 

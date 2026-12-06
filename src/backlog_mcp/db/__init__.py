@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 from abc import ABC, abstractmethod
-from collections.abc import AsyncIterator, Awaitable, Callable, Iterable
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 from pathlib import Path
 from types import TracebackType
 from typing import TYPE_CHECKING, Any, ClassVar, Protocol, Self
@@ -116,6 +116,16 @@ class Database(ABC):
 
     @staticmethod
     @abstractmethod
+    def text_match(texts: Sequence[str]) -> tuple[str | None, bool]:
+        """The `match` and `scan` arguments of a text-search candidate query.
+
+        `texts` are folded quoted texts. A record that contains one of them must be among
+        the candidates. `scan` is True when the index cannot find a text, so the query
+        reads every record in scope.
+        """
+
+    @staticmethod
+    @abstractmethod
     def translate(error: Exception) -> Exception | None:
         """Return the interface error for an engine error, or None to keep it."""
 
@@ -208,6 +218,11 @@ async def rows(found: type[Database], result: AsyncIterator[Any]) -> AsyncIterat
 QUERIES = Queries()
 
 
+def text_match(connection: Connection, texts: Sequence[str]) -> tuple[str | None, bool]:
+    """The candidate arguments of a text search for the engine of this connection."""
+    return engine(connection).text_match(texts)
+
+
 async def data_version(connection: Connection) -> int:
     """A number that changes after another connection commits a change."""
     return await engine(connection).version(connection)
@@ -259,4 +274,5 @@ __all__ = (
     "data_version",
     "engine",
     "normalize",
+    "text_match",
 )

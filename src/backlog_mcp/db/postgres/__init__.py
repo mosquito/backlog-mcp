@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -144,6 +145,12 @@ class PostgresDatabase(Database):
             revision.seen = value
             revision.version += 1
         return revision.version
+
+    @staticmethod
+    def text_match(texts: Sequence[str]) -> tuple[str | None, bool]:
+        # One case-insensitive regular expression; pg_trgm indexes accelerate it.
+        alternatives = [re.sub(r"(\W)", r"\\\1", text) for text in texts]
+        return ("|".join(alternatives) or None), False
 
     @staticmethod
     def translate(error: Exception) -> Exception | None:

@@ -330,7 +330,6 @@ def test_stdio_startup_failure_reaps_child(
     assert len(processes) == 1 and processes[0].returncode is not None
 
 
-@pytest.mark.text_search
 async def test_comment_search_and_complete_history_over_http(remote: RemoteRunner) -> None:
     await remote("task", "add", "Task", "-b", "Definition")
     await remote("task", "comment", "1", "uniquemarker first")

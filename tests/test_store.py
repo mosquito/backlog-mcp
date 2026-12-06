@@ -16,9 +16,9 @@ from backlog_mcp.records import (
     Project,
     ProjectContents,
     clean_tags,
-    match_query,
     split_tags,
 )
+from backlog_mcp.textsearch import And, Term, words
 
 
 @pytest.fixture
@@ -46,9 +46,11 @@ def test_tag_helpers_normalise() -> None:
     assert split_tags("") == []
 
 
-def test_match_query_keeps_operators_out() -> None:
-    assert match_query("auth serv") == '"auth"* "serv"*'
-    assert match_query('" OR *') == '"OR"*'
+def test_plain_words_keep_operators_out() -> None:
+    assert words("auth serv") == And(Term("auth"), Term("serv"))
+    # Operators and quotes in plain words are text; words under 3 characters are dropped.
+    assert words('" OR *') is None
+    assert words("Token OR ab") == Term("token")
 
 
 async def test_reopening_keeps_the_schema_and_the_rows(tmp_path: Path, db_setting: str) -> None:
@@ -258,7 +260,6 @@ async def test_listing_orders_open_tasks_by_priority(store: Backlog) -> None:
     assert [item.id for item in paged] == [done.id]
 
 
-@pytest.mark.text_search
 async def test_search_is_local_by_default_and_global_on_request(store: Backlog) -> None:
     here = await register(store, "here", Path("/tmp/here"))
     there = await register(store, "there", Path("/tmp/there"))
@@ -302,7 +303,6 @@ async def test_search_is_local_by_default_and_global_on_request(store: Backlog) 
     assert found[0].snippet is not None and "[Token]" in found[0].snippet
 
 
-@pytest.mark.text_search
 async def test_the_index_follows_updates_and_deletions(store: Backlog) -> None:
     project = await register(store, "one", Path("/tmp/one"))
     task = await mutate(
@@ -554,7 +554,6 @@ async def test_note_listing_keeps_shared_notes_in_their_project(store: Backlog) 
     ] == [theirs.id]
 
 
-@pytest.mark.text_search
 async def test_note_search_follows_scope_and_edits(store: Backlog) -> None:
     here = await register(store, "here", Path("/tmp/here"))
     there = await register(store, "there", Path("/tmp/there"))
@@ -587,9 +586,12 @@ async def test_note_search_follows_scope_and_edits(store: Backlog) -> None:
         store.transaction,
     )
 
-    found = await operations.search_notes(await store.open(), store.actor, "vm", project_id=here.id)
+    #: A quoted text has at least 3 characters, so the space is part of the text.
+    found = await operations.search_notes(
+        await store.open(), store.actor, '" vm"', project_id=here.id, raw=True
+    )
     assert [item.id for item in found] == [vm.id]
-    assert found[0].snippet is not None and "[vm]" in found[0].snippet
+    assert found[0].snippet is not None and "[ vm]" in found[0].snippet
     assert (
         len(
             await operations.search_notes(
@@ -598,10 +600,12 @@ async def test_note_search_follows_scope_and_edits(store: Backlog) -> None:
         )
         == 0
     )
-    assert len(await operations.search_notes(await store.open(), store.actor, "vm")) == 2
+    assert (
+        len(await operations.search_notes(await store.open(), store.actor, '" vm"', raw=True)) == 2
+    )
     assert (
         await operations.search_notes(
-            await store.open(), store.actor, "vm", project_id=here.id, tag="docs"
+            await store.open(), store.actor, '" vm"', project_id=here.id, tag="docs", raw=True
         )
         == []
     )
@@ -704,7 +708,6 @@ async def test_a_note_body_stops_at_the_limit(store: Backlog) -> None:
         )
 
 
-@pytest.mark.text_search
 async def test_project_delete_takes_everything_on_the_board(store: Backlog) -> None:
     gone = await mutate(
         scope.add_project(

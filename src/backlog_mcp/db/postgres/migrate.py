@@ -9,7 +9,7 @@ from hashlib import sha256
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, LiteralString
 
-from psycopg import sql
+from psycopg import errors, sql
 
 from backlog_mcp.db.migrations import candidates
 
@@ -89,7 +89,13 @@ async def migrate(
                 content = await asyncio.to_thread(path.read_bytes)
                 if sha256(content).hexdigest() != checksum:
                     raise ValueError(f"migration changed after discovery: {path.name}")
-                await connection.execute(content)
+                try:
+                    await connection.execute(content)
+                except errors.InsufficientPrivilege as error:
+                    raise RuntimeError(
+                        f"{path.name}: {error}. A superuser or the owner of the database must "
+                        "run: CREATE EXTENSION pg_trgm; CREATE EXTENSION unaccent;"
+                    ) from error
                 await connection.execute(
                     "INSERT INTO migrations(filename, sha256, applied_at) VALUES (%s, %s, %s)",
                     (path.name, checksum, time.time()),

@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import sqlite3
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from pathlib import Path
 from typing import Any, cast
 
@@ -28,6 +29,10 @@ PRAGMAS = {
 QUERIES = aiosql.from_path(Path(__file__).with_name("queries.sql"), "aiosqlite")
 #: Parts of FTS5 error messages that tell a bad search expression from other errors.
 SEARCH_ERRORS = ("fts5:", "unterminated", "no such column")
+#: Cyrillic ye and yo; the trigram index keeps them apart.
+YE_OR_YO = "[" + chr(0x0435) + chr(0x0451) + "]"
+#: The trigram tokenizer with remove_diacritics needs this version.
+MINIMUM_VERSION = (3, 45, 0)
 
 
 class SqliteDatabase(Database):
@@ -47,6 +52,11 @@ class SqliteDatabase(Database):
         return str(self.path) == ":memory:"
 
     async def connect(self) -> tuple[Connection, BaseTransaction]:
+        if sqlite3.sqlite_version_info < MINIMUM_VERSION:
+            needed = ".".join(map(str, MINIMUM_VERSION))
+            raise RuntimeError(
+                f"SQLite {sqlite3.sqlite_version} is too old: text search needs {needed} or newer"
+            )
         if not self.in_memory:
             self.path.parent.mkdir(parents=True, exist_ok=True)
         connection = await aiosqlite.connect(str(self.path))
@@ -83,6 +93,18 @@ class SqliteDatabase(Database):
             row = await cursor.fetchone()
         assert row is not None
         return int(row[0])
+
+    @staticmethod
+    def text_match(texts: Sequence[str]) -> tuple[str | None, bool]:
+        phrases = []
+        for text in texts:
+            # The trigram index does not fold yo into ye: search the longest part without
+            # either letter. Python checks the whole text on the candidates.
+            part = max(re.split(YE_OR_YO, text), key=len)
+            if len(part) < 3:
+                return None, True
+            phrases.append('"' + part.replace('"', '""') + '"')
+        return (" OR ".join(phrases) or None), False
 
     @staticmethod
     def translate(error: Exception) -> Exception | None:

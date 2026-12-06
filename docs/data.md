@@ -51,7 +51,14 @@ increments a change counter in the database, so the next search on another serve
 change. A change made with SQL outside backlog-mcp does not increment the counter, and the
 other servers do not see it in semantic search until they restart.
 
-Quoted text search is not available on PostgreSQL yet.
+Quoted text search uses the `pg_trgm` and `unaccent` extensions. Both are trusted, so the
+owner of the database creates them on the first start. If the role of backlog-mcp may not
+create them, the start-up stops with a message; then a superuser runs once:
+
+```sql
+CREATE EXTENSION pg_trgm;
+CREATE EXTENSION unaccent;
+```
 
 ### PgBouncer
 

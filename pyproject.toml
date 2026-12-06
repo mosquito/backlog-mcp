@@ -84,7 +84,6 @@ addopts = "-q"
 testpaths = ["tests"]
 markers = [
     "engine(*names): run the test only on the named database engines",
-    "text_search: the test uses quoted text search; it skips on PostgreSQL until trigrams",
 ]
 
 [tool.coverage.report]

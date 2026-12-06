@@ -540,7 +540,7 @@ def split_query(query: str) -> tuple[str | None, str | None]:
     phrases = list(re.finditer(r'"(?:[^"]|"")*"\*?', query))
     remainder = re.sub(r'"(?:[^"]|"")*"\*?', " ", query)
     if '"' in remainder:
-        raise ValueError("Invalid FTS5 expression: unterminated quote")
+        raise ValueError("Invalid text search expression: unterminated quote")
     # Operators and column filters belong to a text expression, not semantic prose.
     syntax = re.sub(r"-?(?:[\w]+|\{[\w\s]+\})\s*:", " ", remainder)
     syntax = re.sub(r",\s*\d+\s*(?=\))", "", syntax)
@@ -686,7 +686,8 @@ async def search_mode(
                 else []
             )
         except SearchSyntaxError as error:
-            raise ValueError(f"Invalid FTS5 expression: {error}") from error
+            # The message already starts with "Invalid text search expression".
+            raise ValueError(str(error)) from error
         exact_tasks = [TaskHit(**asdict(item), match="fts") for item in lexical_tasks]
         exact_notes = [NoteHit(**asdict(item), match="fts") for item in lexical_notes]
         exact_comments = [CommentHit(**asdict(item), match="fts") for item in lexical_comments]

@@ -472,3 +472,69 @@ INSERT INTO task_edit_claims(task_id, assigned, previous) VALUES (:task_id, :ass
 
 -- name: remove_edit_claim(task_id)!
 DELETE FROM task_edit_claims WHERE task_id = :task_id;
+-- name: search_projects(match, scan, principal, computer, project_id)
+-- Candidates of a quoted text search; Python checks the expression, ranks and limits.
+SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id) AS total_tasks,
+(SELECT COUNT(*) FROM tasks t WHERE t.project_id = p.id AND t.status IN ('todo', 'doing',
+    'blocked')) AS open_tasks FROM projects p
+WHERE (:scan OR p.id IN (
+        SELECT id FROM projects WHERE f_unaccent(slug) ~* :match
+        UNION SELECT id FROM projects WHERE f_unaccent(name) ~* :match
+        UNION SELECT id FROM projects WHERE f_unaccent(description) ~* :match))
+AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+AND (p.archived = 0)
+AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
+    WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
+AND (CAST(:project_id AS bigint) IS NULL OR p.id = :project_id);
+
+-- name: search_comments(match, scan, principal, project_id, computer, statuses, tag, priority, task_id, exclude_deleted)
+-- Candidates of a quoted text search; Python checks the expression, ranks and limits.
+SELECT c.id, c.task_id, c.body, c.kind, c.created_at, c.principal, c.computer,
+    t.assigned AS task_assigned, t.project_id, (SELECT handle FROM principals WHERE identity
+    = p.owner) || '/' || p.slug AS project FROM task_comments c
+JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = t.project_id
+WHERE (:scan OR c.id IN (
+        SELECT id FROM task_comments WHERE f_unaccent(body) ~* :match))
+AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+AND (CAST(:project_id AS bigint) IS NULL OR t.project_id = :project_id)
+AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
+    WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
+AND (CAST(:statuses AS text) IS NULL OR t.status IN (SELECT value FROM jsonb_array_elements_text(CAST(:statuses AS jsonb))))
+AND (CAST(:tag AS text) IS NULL OR (',' || t.tags || ',') LIKE :tag)
+AND (CAST(:priority AS bigint) IS NULL OR t.priority = :priority)
+AND (CAST(:task_id AS bigint) IS NULL OR c.task_id = :task_id)
+AND (NOT :exclude_deleted OR t.status != 'deleted');
+
+-- name: search_tasks(match, scan, ids, principal, project_id, computer, statuses, tag, priority, exclude_deleted)
+-- Candidates of a quoted text search; Python checks the expression, ranks and limits.
+SELECT t.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
+    FROM tasks t JOIN projects p ON p.id = t.project_id
+WHERE (:scan OR t.id IN (
+        SELECT CAST(value AS bigint) FROM jsonb_array_elements_text(CAST(:ids AS jsonb))
+        UNION SELECT id FROM tasks WHERE f_unaccent(title) ~* :match
+        UNION SELECT id FROM tasks WHERE f_unaccent(body) ~* :match
+        UNION SELECT id FROM tasks WHERE f_unaccent(tags) ~* :match))
+AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+AND (CAST(:project_id AS bigint) IS NULL OR t.project_id = :project_id)
+AND (CAST(:computer AS text) IS NULL OR EXISTS (SELECT 1 FROM project_roots r
+    WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
+AND (CAST(:statuses AS text) IS NULL OR t.status IN (SELECT value FROM jsonb_array_elements_text(CAST(:statuses AS jsonb))))
+AND (CAST(:tag AS text) IS NULL OR (',' || t.tags || ',') LIKE :tag)
+AND (CAST(:priority AS bigint) IS NULL OR t.priority = :priority)
+AND (NOT :exclude_deleted OR t.status != 'deleted');
+
+-- name: search_notes(match, scan, principal, project_id, computer, shared, tag)
+-- Candidates of a quoted text search; Python checks the expression, ranks and limits.
+SELECT n.*, (SELECT handle FROM principals WHERE identity = p.owner) || '/' || p.slug AS project
+    FROM notes n JOIN projects p ON p.id = n.project_id
+WHERE (:scan OR n.id IN (
+        SELECT id FROM notes WHERE f_unaccent(title) ~* :match
+        UNION SELECT id FROM notes WHERE f_unaccent(body) ~* :match
+        UNION SELECT id FROM notes WHERE f_unaccent(tags) ~* :match))
+AND EXISTS (SELECT 1 FROM project_members m WHERE m.project_id = p.id AND m.principal = :principal)
+AND (n.shared = 1 OR n.created_principal = :principal)
+AND (CAST(:project_id AS bigint) IS NULL OR n.project_id = :project_id OR n.global_scope = 1)
+AND (CAST(:computer AS text) IS NULL OR n.global_scope = 1 OR EXISTS (SELECT 1 FROM project_roots r
+    WHERE r.project_id = p.id AND r.principal = :principal AND r.computer = :computer))
+AND (CAST(:shared AS integer) IS NULL OR n.shared = CAST(:shared AS integer))
+AND (CAST(:tag AS text) IS NULL OR (',' || n.tags || ',') LIKE :tag);

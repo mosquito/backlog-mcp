@@ -11,6 +11,7 @@ from backlog_mcp import server
 from backlog_mcp import server as operations
 from backlog_mcp.backlog import Backlog
 from backlog_mcp.db import IntegrityError, connect
+from backlog_mcp.db.sqlite.migrate import MIGRATIONS
 from backlog_mcp.models import RELATIONS, Relation, Status, relation
 
 
@@ -357,7 +358,7 @@ async def test_existing_schema_is_registered_without_changing_links(
     assert (await operations.task_links(await backlog.open(), backlog.actor, b))[
         0
     ].reason == "Keep this"
-    assert len(external.execute("SELECT * FROM migrations")) == 4
+    assert len(external.execute("SELECT * FROM migrations")) == len(list(MIGRATIONS.glob("*.sql")))
     await backlog.close()
     assert (await operations.task_links(await backlog.open(), backlog.actor, b))[
         0
