@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import re
@@ -377,7 +376,6 @@ class Indexer:
     states: dict[str, IndexState] = field(default_factory=dict)
     version: int | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
-    worker: asyncio.Task[None] | None = None
 
     async def refresh(self) -> None:
         async with self.lock:
@@ -448,14 +446,6 @@ class Indexer:
                 self.pending.extendleft(reversed(batch))
                 raise
 
-    async def run(self) -> None:
-        while True:
-            await asyncio.sleep(1)
-            try:
-                await self.refresh()
-            except Exception:
-                logging.getLogger(__name__).exception("Failed to update embeddings; will retry")
-
 
 indexers: WeakKeyDictionary[Database, Indexer] = WeakKeyDictionary()
 
@@ -475,20 +465,28 @@ def invalidate(backlog: Backlog) -> None:
 
 
 async def stop(database: Database) -> None:
-    if (indexer := indexers.pop(database, None)) and indexer.worker:
-        indexer.worker.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await indexer.worker
+    """Drop the index of a database that closes."""
+    indexers.pop(database, None)
 
 
 async def indexes(backlog: Backlog, connection: Connection, transaction: Transaction) -> Indexes:
-    """Wait for the first index only; later searches use the last completed snapshot."""
+    """Refresh the index before each search, so that it shows every committed write.
+
+    The refresh reads the data version. It returns at once when the version is the same and
+    no local write is queued. Another process or another node changes the version. When the
+    refresh fails and an earlier index exists, the search uses the earlier index.
+    """
     indexer = indexers.setdefault(backlog.database, Indexer(connection, transaction))
     state = indexer.states.setdefault(backlog.principal, IndexState(backlog))
-    if state.indexes is None:
+    try:
         await indexer.refresh()
-    if indexer.worker is None:
-        indexer.worker = asyncio.create_task(indexer.run(), name="embeddings-indexer")
+    except Exception:
+        if state.indexes is None:
+            raise
+        # The queue keeps the failed batch. The next search tries again.
+        logging.getLogger(__name__).exception(
+            "Failed to update embeddings; the search uses the previous index"
+        )
     assert state.indexes is not None
     return state.indexes
 

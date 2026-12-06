@@ -314,9 +314,8 @@ async def test_index_retains_vectors_for_unchanged_text(
     )
     assert task is not None
     embeddings.enqueue(backlog, task)
-    assert (
-        await embeddings.indexes(backlog, connection, backlog.transaction) is before or calls == []
-    )
+    after = await embeddings.indexes(backlog, connection, backlog.transaction)
+    assert after[0].ids == [task.id]
     await indexer.refresh()
     assert calls == [embeddings.document(task)]
 
@@ -429,25 +428,19 @@ async def test_local_queue_and_external_refresh(
     assert not indexer.pending
 
 
-async def test_worker_updates_after_one_second_and_stops(backlog: Backlog) -> None:
-    project, _ = await backlog.current()
+async def test_next_search_sees_a_local_write_and_close_drops_the_index(
+    backlog: Backlog,
+) -> None:
+    await backlog.current()
     connection = await backlog.open()
     before = await embeddings.indexes(backlog, connection, backlog.transaction)
     task = await operations.task_add(
         operations.AddTask(title="Queued task"), backlog, connection, backlog.transaction
     )
     assert task.id not in before[0].ids
-    indexer = embeddings.indexers[backlog.database]
-    async with asyncio.timeout(3):
-        while (
-            task.id
-            not in (await embeddings.indexes(backlog, connection, backlog.transaction))[0].ids
-        ):
-            await asyncio.sleep(0.02)
-    worker = indexer.worker
-    assert worker is not None and not worker.done()
+    after = await embeddings.indexes(backlog, connection, backlog.transaction)
+    assert task.id in after[0].ids
     await backlog.close()
-    assert worker.done()
     assert backlog.database not in embeddings.indexers
 
 
@@ -457,7 +450,24 @@ async def test_startup_does_not_build_model_index(
     assert backlog.database not in embeddings.indexers
 
 
-async def test_search_uses_old_index_during_rebuild_and_keeps_new_queue(
+async def test_next_search_sees_a_write_of_another_connection(
+    backlog: Backlog, external: External
+) -> None:
+    project, _ = await backlog.current()
+    connection = await backlog.open()
+    query = embeddings.Search(query=["rotate the signing keys"], kinds=["tasks"], min_score=0.3)
+    assert (await embeddings.search(query, backlog, connection, backlog.transaction)).tasks == []
+    [(task_id,)] = external.execute(
+        "INSERT INTO tasks (project_id, title, body, status, priority, tags, created_at, "
+        "updated_at, created_principal, created_computer, updated_principal, updated_computer) "
+        "VALUES (?, ?, '', 'todo', 'normal', '', 1, 1, ?, 'other', ?, 'other') RETURNING id",
+        (project.id, "Rotate the signing keys", backlog.principal, backlog.principal),
+    )
+    found = await embeddings.search(query, backlog, connection, backlog.transaction)
+    assert [task.id for task in found.tasks] == [task_id]
+
+
+async def test_search_waits_for_a_rebuild_and_keeps_writes_made_during_it(
     backlog: Backlog, monkeypatch: pytest.MonkeyPatch, external: External
 ) -> None:
     await backlog.current()
@@ -465,7 +475,7 @@ async def test_search_uses_old_index_during_rebuild_and_keeps_new_queue(
     task = await operations.task_add(
         operations.AddTask(title="Reset password"), backlog, connection, backlog.transaction
     )
-    old = await embeddings.indexes(backlog, connection, backlog.transaction)
+    await embeddings.indexes(backlog, connection, backlog.transaction)
     indexer = embeddings.indexers[backlog.database]
     entered, release = threading.Event(), threading.Event()
     original = embeddings.build_indexes
@@ -478,21 +488,20 @@ async def test_search_uses_old_index_during_rebuild_and_keeps_new_queue(
     monkeypatch.setattr(embeddings, "build_indexes", slow)
     external.execute("UPDATE tasks SET body = 'External body' WHERE id = ?", (task.id,))
     refresh = asyncio.create_task(indexer.refresh())
+    searching: asyncio.Task[Any] | None = None
     try:
         async with asyncio.timeout(3):
             while not entered.is_set():
                 await asyncio.sleep(0.01)
-        assert await embeddings.indexes(backlog, connection, backlog.transaction) is old
-        result = await asyncio.wait_for(
+        searching = asyncio.create_task(
             embeddings.search(
                 embeddings.Search(query=["Reset password"]),
                 backlog,
                 connection,
                 backlog.transaction,
-            ),
-            1,
+            )
         )
-        assert result.tasks[0].body == "External body"
+        # The encoding runs outside the writer lock, so writes continue during a rebuild.
         added = await operations.task_add(
             operations.AddTask(title="New while rebuilding"),
             backlog,
@@ -500,12 +509,13 @@ async def test_search_uses_old_index_during_rebuild_and_keeps_new_queue(
             backlog.transaction,
         )
         assert indexer.pending
+        assert not searching.done()
     finally:
         release.set()
         await refresh
-    assert added.id not in indexer.states[backlog.principal].indexes[0].ids
-    assert indexer.pending
-    await indexer.refresh()
+    result = await asyncio.wait_for(searching, 5)
+    assert result.tasks[0].body == "External body"
+    # The search refreshed again after the rebuild and took the queued write.
     assert added.id in indexer.states[backlog.principal].indexes[0].ids
     assert not indexer.pending
 
