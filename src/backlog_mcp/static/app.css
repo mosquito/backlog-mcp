@@ -103,6 +103,11 @@ header {
 #breadcrumbs [aria-current="page"] {
   color: var(--text);
 }
+#breadcrumbs li.crumb-switch::before {
+  content: "|";
+  margin: 0 4px 0 0;
+  color: var(--line);
+}
 #principal {
   font-size: 12px;
   color: var(--muted);
@@ -780,6 +785,11 @@ dialog > button + button {
   }
   kbd {
     display: none;
+  }
+  #search-open kbd {
+    display: inline;
+    margin-left: 0;
+    white-space: nowrap;
   }
   main {
     padding: 22px 16px;
@@ -1849,7 +1859,7 @@ main {
 }
 .binding-row {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) minmax(100px, 1fr) minmax(0, 3fr);
+  grid-template-columns: minmax(100px, 1fr) minmax(100px, 1fr) minmax(0, 3fr) 6rem;
   gap: 20px;
   padding: 16px 0;
   border-bottom: 1px solid var(--line);
@@ -1948,3 +1958,13 @@ main {
 .search-history summary { cursor: pointer; color: var(--muted); }
 #search-history-list { display: grid; max-height: 25dvh; overflow: auto; margin-top: 8px; }
 #search-history-list button { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+
+.member-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; margin-left: auto; }
+.member-row .member-actions button { margin-left: 0; }
+.project-settings h3 { margin: 16px 0 0; font-size: 14px; color: var(--muted); }
+.group-panel .member-row strong { flex: 0 1 auto; }
+.groups-page .projects .project p { overflow-wrap: anywhere; }
+.binding-row > button { align-self: center; }
+@media (max-width: 600px) {
+  .binding-row > button { grid-column: 1 / -1; justify-self: start; }
+}

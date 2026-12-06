@@ -34,7 +34,8 @@ The start page lists your projects with their open and total task counts.
 
 ![The project list with two sample projects, Infrastructure and Shop, and links to All tasks, My assignments and Statistics.](_static/screenshots/projects.png)
 
-- **New project** creates a project.
+- **New project** creates a project. A person who owns a group chooses the owner: the person,
+  or the group.
 - **All tasks**, **My assignments** and **Statistics** show tasks across projects.
 - The scope selector chooses the computer: all computers, this computer, or a computer by name.
 - **Include archived** also shows archived projects.
@@ -42,6 +43,25 @@ The start page lists your projects with their open and total task counts.
 On a project board, **Settings** edits the name, the description and the preferred language of
 the project, and binds a directory to it. **Archive project** and **Restore project** change
 the archive status. Deleting a project asks for confirmation first.
+
+In **Settings**, **Members** shows people and groups apart. The project owner shares the
+project with a user or a group, changes a role and removes access. **Move project** gives the
+project to a group that you own, or to a user, who does not confirm (you stay an editor and
+can **Leave**); the project name changes, for example to
+`group/slug`, and the old name stops working.
+**Remove** next to one of your bindings on the computer of the browser removes that binding
+after a confirmation.
+
+## Groups
+
+The breadcrumbs always show **Projects** first and **Groups** after a divider, for example
+`Projects › alice/app | Groups` or `Projects | Groups › team`. **Groups** lists your groups with their members. A group page shows
+the projects that the group owns or that are shared with it, and each member with a role.
+Group owners add members, change roles and remove members; any member can leave. **New group**
+creates a group, and you become its owner.
+
+**Delete group** removes a group after a confirmation. It works when you are the owner and the
+only member, and the group owns no projects; otherwise the page tells you what to do first.
 
 ## Board and table
 

@@ -1,4 +1,5 @@
-import { el, field, modal, projectRoute } from "./dom.js";
+import { el, field, modal, projectRoute, select } from "./dom.js";
+import { ownedGroups, username } from "./groups.js";
 
 export async function createProject({ call, navigate, principal }) {
   const name = el("input", { required: true, maxLength: 200 });
@@ -8,16 +9,27 @@ export async function createProject({ call, navigate, principal }) {
     placeholder: "Leave empty for a project without local files",
     pattern: "(/.*)?",
   });
+  // The owner select appears only for a person who owns a group.
+  let groups = [];
+  try {
+    groups = await ownedGroups(call);
+  } catch {
+    /* Without the group list, the person creates a personal project. */
+  }
+  const you = username(principal);
+  const owner = select([you, ...groups], you, { "aria-label": "Owner" });
+  owner.options[0].textContent = `${you} (you)`;
   let created;
   const saved = await modal({
     title: "New project",
     description: `Binding belongs to ${principal}. Enter an absolute path on that computer, not a browser folder. Leave it empty if no local path is needed.`,
     content: [
       field("Name", name),
+      groups.length ? field("Owner", owner) : null,
       field("Description", description),
       field("Preferred language", language),
       field("Directory", root),
-    ],
+    ].filter(Boolean),
     action: "Create project",
     onSubmit: async () => {
       created = await call("project_save", {
@@ -25,6 +37,7 @@ export async function createProject({ call, navigate, principal }) {
         name: name.value.trim(),
         description: description.value,
         preferred_language: language.value.trim() || null,
+        ...(owner.value !== you ? { owner: owner.value } : {}),
       });
     },
   });

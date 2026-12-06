@@ -5,7 +5,8 @@ same data from the terminal and from a browser.
 
 A project has many participants, and each of them works with agents. backlog-mcp keeps what
 the agents did and why in one place, and its semantic search gives it to every agent of every
-participant: an agent asks a question in its own words and gets the tasks that answer it.
+participant: an agent asks a question in its own words and gets the tasks that answer it. Share a
+project with a group, or let the group own it, and every member of the group gets access.
 
 ```text
 Anna:   Why are the sign-in rate limits kept in a database table?

@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal
 
+from .auth import user_identity
 from .computer import check, hostname
 from .db import QUERIES, Connection, Database, IntegrityError, Transaction, connect
 from .models import (
@@ -259,9 +260,12 @@ class Backlog:
             return Reach(computer=self.computer)
         return Reach(project=await self.resolve(project))
 
-    async def free_slug(self, wanted: str) -> str:
+    async def free_slug(self, wanted: str, group: str | None = None) -> str:
         connection = await self.open()
-        taken = set(await slugs(connection, self.actor, owned=True))
+        if group is None:
+            taken = set(await slugs(connection, self.actor, owned=True))
+        else:
+            taken = {row["slug"] async for row in QUERIES.owned_slugs(connection, principal=group)}
         if wanted not in taken:
             return wanted
         for suffix in range(2, len(taken) + 3):
@@ -271,7 +275,12 @@ class Backlog:
         raise AssertionError("every candidate slug was taken")
 
     async def create(
-        self, root: Path | str, *, name: str | None = None, description: str = ""
+        self,
+        root: Path | str,
+        *,
+        name: str | None = None,
+        description: str = "",
+        group: str | None = None,
     ) -> Project:
         """Register a directory of this computer as a project, or return the project it has.
 
@@ -283,7 +292,7 @@ class Backlog:
         connection = await self.open()
         if str(root) == "":
             label = name or "project"
-            slug = await self.free_slug(slugify(label))
+            slug = await self.free_slug(slugify(label), group)
             async with self.transaction:
                 created = await add_project(
                     connection,
@@ -293,6 +302,7 @@ class Backlog:
                     root="",
                     computer=self.computer,
                     description=description,
+                    group=group,
                 )
             enqueue(self, created)
             return created
@@ -303,7 +313,7 @@ class Backlog:
         if not self.remote and not path.is_dir():
             raise ValueError(f"no such directory on {self.computer!r}: {path}")
         label = name or path.name or "project"
-        slug = await self.free_slug(slugify(label))
+        slug = await self.free_slug(slugify(label), group)
         async with self.transaction:
             created = await add_project(
                 connection,
@@ -313,6 +323,7 @@ class Backlog:
                 root=path,
                 computer=self.computer,
                 description=description,
+                group=group,
             )
         enqueue(self, created)
         log.info("registered project %s at %s on %s", created.slug, path, self.computer)
@@ -329,9 +340,30 @@ class Backlog:
         description: str | None = None,
         archived: bool | None = None,
         preferred_language: str | None | Unset = Unset.VALUE,
+        owner: str | None = None,
     ) -> Project:
-        """Register a project, or update the one named. Defaults to the working directory."""
+        """Register a project, or update the one named. Defaults to the working directory.
+
+        With `owner`, a new project belongs to that owner, and an existing one moves to it.
+        The owner is the actor or a group that the actor owns.
+        """
         from .embeddings import enqueue
+
+        if owner is not None:
+            owner = user_identity(owner)
+        owner_kind = (
+            await QUERIES.principal_kind(connection, identity=owner) if owner is not None else None
+        )
+        # Check the owner before a new project is written.
+        if owner is not None and owner_kind is None:
+            raise LookupError(f"no user or group {owner!r}")
+        # A new project belongs to the actor or to a group; another user gets only a transfer.
+        if owner_kind == "user" and owner != self.actor.principal and not reference:
+            raise PermissionError(
+                "a new project belongs to you or to a group that you own; "
+                "give an existing project to another user"
+            )
+        group = owner if owner_kind == "group" else None
 
         match reference, root:
             case None | "", None:
@@ -342,9 +374,13 @@ class Backlog:
                 #: Nothing named: the working directory, registered if it is new.
                 path = self.absolute(self.cwd)
                 found = await project_by_root(connection, self.actor, path, computer=self.computer)
-                project = found if found is not None else await self.create(checkout_root(path))
+                if found is None:
+                    found = await self.create(checkout_root(path), group=group)
+                project = found
             case None | "", (str() | Path()) as directory:
-                project = await self.create(directory, name=name, description=description or "")
+                project = await self.create(
+                    directory, name=name, description=description or "", group=group
+                )
             case str() as named, (str() | Path()) as directory:
                 project = await self.lookup(named)
                 root_text = str(directory)
@@ -364,6 +400,7 @@ class Backlog:
             case str() as named, None:
                 project = await self.lookup(named)
         async with transaction:
+            # Update first: after a move to another user, the actor may have no access.
             updated = await update_project(
                 connection,
                 self.actor,
@@ -373,6 +410,18 @@ class Backlog:
                 archived=archived,
                 preferred_language=preferred_language,
             )
+            if owner is not None:
+                await move_project(connection, self.actor, project.id, owner)
+                updated = await read_project(connection, self.actor, project.id)
+                if updated is None:
+                    # The actor gave the project away: report it as the new owner sees it,
+                    # without the bindings and the role of that owner.
+                    updated = await read_project(
+                        connection, Actor(principal=owner, computer=self.computer), project.id
+                    )
+                    assert updated is not None, "the new owner has access to the project"
+                    updated.roots = []
+                    updated.role = "none"
         assert updated is not None, "the project just updated is gone"
         enqueue(self, updated)
         return updated
@@ -408,10 +457,160 @@ __all__ = ["MARKERS", "Backlog", "Reach", "UnknownProject", "checkout_root", "sl
 
 
 async def register(connection: Connection, actor: Actor, identity: str, name: str) -> None:
-
+    """Record an account that signed in. A group name never signs in."""
     await QUERIES.register_principal(
         connection, identity=identity, handle=owner_name(identity), name=name
     )
+    if await QUERIES.principal_kind(connection, identity=identity) == "group":
+        raise PermissionError(f"{identity!r} is a group: a group cannot sign in")
+
+
+ROLES = ("owner", "editor", "reader")
+
+
+async def create_group(connection: Connection, actor: Actor, name: str) -> str:
+    """Create a group; the creator becomes its owner. Return the group identity.
+
+    Groups and users share one namespace, so the name of a user cannot become a group.
+    """
+    identity = user_identity(name)
+    if await QUERIES.principal_kind(connection, identity=identity) is not None:
+        raise ValueError(f"the name {name!r} is taken by a user or a group")
+    try:
+        await QUERIES.add_group(
+            connection, identity=identity, handle=owner_name(identity), name=name
+        )
+    except IntegrityError as error:
+        raise ValueError(f"the name {name!r} is taken by a user or a group") from error
+    await QUERIES.save_group_member(
+        connection, group_identity=identity, principal=actor.principal, role="owner"
+    )
+    return identity
+
+
+async def require_group(
+    connection: Connection, actor: Actor, group: str, *, role: str = "reader"
+) -> str:
+    """The role of the actor in a group; an error when the role is lower than `role`."""
+    if await QUERIES.principal_kind(connection, identity=group) != "group":
+        raise LookupError(f"no group {group!r}")
+    actual = await QUERIES.group_role(connection, group_identity=group, principal=actor.principal)
+    if actual is None:
+        raise LookupError(f"no group {group!r}")
+    if ROLES.index(actual) > ROLES.index(role):
+        raise PermissionError(f"group {group!r} requires {role} access")
+    return str(actual)
+
+
+async def save_group_member(
+    connection: Connection, actor: Actor, group: str, principal: str, role: str
+) -> None:
+    """Add a person to a group or change their role. Only group owners may do it."""
+    if role not in ROLES:
+        raise ValueError(f"role must be one of {', '.join(ROLES)}")
+    await require_group(connection, actor, group, role="owner")
+    if await QUERIES.principal_kind(connection, identity=principal) != "user":
+        raise LookupError(f"no user {principal!r}")
+    current = await QUERIES.group_role(connection, group_identity=group, principal=principal)
+    if current == "owner" and role != "owner":
+        await keep_an_owner(connection, group)
+    await QUERIES.save_group_member(
+        connection, group_identity=group, principal=principal, role=role
+    )
+
+
+async def remove_group_member(
+    connection: Connection, actor: Actor, group: str, principal: str
+) -> bool:
+    """Remove a person from a group. Owners remove anyone; a member may leave."""
+    if principal != actor.principal:
+        await require_group(connection, actor, group, role="owner")
+    current = await QUERIES.group_role(connection, group_identity=group, principal=principal)
+    if current is None:
+        return False
+    if current == "owner":
+        await keep_an_owner(connection, group)
+    await QUERIES.delete_group_member(connection, group_identity=group, principal=principal)
+    return True
+
+
+async def groups(connection: Connection, actor: Actor) -> list[dict[str, Any]]:
+    """The groups of the actor, each with its members and its projects."""
+    found = []
+    async for row in QUERIES.groups_of(connection, principal=actor.principal):
+        found.append(dict(row))
+    for group in found:
+        group["members"] = [
+            dict(row)
+            async for row in QUERIES.group_members(connection, group_identity=group["identity"])
+        ]
+        group["projects"] = [
+            dict(row)
+            async for row in QUERIES.group_projects(connection, group_identity=group["identity"])
+        ]
+    return found
+
+
+async def move_project(connection: Connection, actor: Actor, project_id: int, owner: str) -> None:
+    """Give a project to a new owner: a group that the actor owns, or any user.
+
+    The actor must own the project; the receiver does not confirm. On a transfer to another
+    user, the previous direct owners become editors; on other moves they lose the direct
+    membership. A group gives the owner role to its owners; a user owner gets a direct owner
+    membership.
+    Other members, roots, tasks, notes, comments and links stay.
+    """
+    await require(connection, actor, project_id, role="owner")
+    kind = await QUERIES.principal_kind(connection, identity=owner)
+    if kind == "group":
+        await require_group(connection, actor, owner, role="owner")
+    elif kind is None:
+        raise LookupError(f"no user or group {owner!r}")
+    row = await QUERIES.project(connection, project_id=project_id, principal=actor.principal)
+    assert row is not None, "the actor has access to the project"
+    if row["owner"] == owner:
+        return
+    taken = f"{owner!r} already has a project {row['slug']!r}"
+    if row["slug"] in {
+        item["slug"] async for item in QUERIES.owned_slugs(connection, principal=owner)
+    }:
+        raise ValueError(taken)
+    try:
+        await QUERIES.move_project(connection, project_id=project_id, owner=owner, now=time.time())
+    except IntegrityError as error:
+        raise ValueError(taken) from error
+    if kind == "user" and owner != actor.principal:
+        # A transfer: the previous direct owners stay editors and can leave by themselves.
+        await QUERIES.demote_owner_members(connection, project_id=project_id)
+    else:
+        await QUERIES.delete_owner_members(connection, project_id=project_id)
+    if kind == "user":
+        await QUERIES.save_member(connection, project_id=project_id, principal=owner, role="owner")
+
+
+async def delete_group(connection: Connection, actor: Actor, group: str) -> None:
+    """Delete a group. Only its owner can do it, as its single member.
+
+    A group that owns projects stays; the error names the projects to move out first.
+    The accesses of the group to other projects go with it.
+    """
+    await require_group(connection, actor, group, role="owner")
+    members = [row async for row in QUERIES.group_members(connection, group_identity=group)]
+    if len(members) > 1:
+        raise ValueError(
+            f"group {group!r} has {len(members) - 1} other member(s); remove them first"
+        )
+    owned = [row["slug"] async for row in QUERIES.owned_slugs(connection, principal=group)]
+    if owned:
+        names = ", ".join(project_name(group, slug) for slug in sorted(owned))
+        raise ValueError(f"group {group!r} owns projects; move them out first: {names}")
+    await QUERIES.delete_principal_members(connection, principal=group)
+    await QUERIES.delete_group(connection, identity=group)
+
+
+async def keep_an_owner(connection: Connection, group: str) -> None:
+    if await QUERIES.count_group_owners(connection, group_identity=group) <= 1:
+        raise ValueError(f"group {group!r} must keep at least one owner")
 
 
 async def require(
@@ -439,11 +638,31 @@ async def share(
         raise ValueError("membership role must be reader or editor")
 
     if await QUERIES.principal(connection, identity=principal) is None:
-        raise LookupError("unknown principal; use a registered authentication identity")
+        raise LookupError("unknown principal; use a registered user or a group name")
     current = await QUERIES.membership(connection, project_id=project_id, principal=principal)
     if current and current["role"] == "owner":
         raise ValueError("the project owner cannot be changed")
     await QUERIES.save_member(connection, project_id=project_id, principal=principal, role=role)
+
+
+async def unshare(connection: Connection, actor: Actor, project_id: int, principal: str) -> bool:
+    """Remove the direct membership of a user or a group. The owner removes anyone; a member
+    removes their own membership (leaves the project).
+
+    Access through a group that owns the project or that is a member stays.
+    Return False when the principal is not a direct member.
+    """
+    await require(
+        connection, actor, project_id, role="reader" if principal == actor.principal else "owner"
+    )
+    rows = [row async for row in QUERIES.members(connection, project_id=project_id)]
+    current = next((row for row in rows if row["principal"] == principal), None)
+    if current is None:
+        return False
+    if current["role"] == "owner":
+        raise ValueError("the project owner cannot be removed")
+    await QUERIES.delete_member(connection, project_id=project_id, principal=principal)
+    return True
 
 
 async def attach_roots(
@@ -558,8 +777,14 @@ async def add_project(
     computer: str,
     description: str = "",
     preferred_language: str | None = None,
+    group: str | None = None,
 ) -> Project:
+    """Create a project. With `group`, the group owns it and the actor must own the group.
 
+    The creator of a group project gets no direct membership: the group gives the role.
+    """
+    if group is not None:
+        await require_group(connection, actor, group, role="owner")
     now = time.time()
     inserted_id = await QUERIES.add_project(
         connection,
@@ -569,15 +794,16 @@ async def add_project(
         preferred_language=preferred_language,
         created_at=now,
         updated_at=now,
-        owner=actor.principal,
+        owner=group or actor.principal,
         created_principal=actor.principal,
         created_computer=actor.computer or hostname(),
         updated_principal=actor.principal,
         updated_computer=actor.computer or hostname(),
     )
-    await QUERIES.save_member(
-        connection, project_id=inserted_id, principal=actor.principal, role="owner"
-    )
+    if group is None:
+        await QUERIES.save_member(
+            connection, project_id=inserted_id, principal=actor.principal, role="owner"
+        )
     await QUERIES.add_root(
         connection,
         project_id=inserted_id,
@@ -622,6 +848,40 @@ async def add_root(
         )
     except IntegrityError as error:
         raise ValueError(f"path {root!s} on {computer!r} is already registered") from error
+    project = await read_project(connection, actor, project_id)
+    assert project is not None, "the project just updated is gone"
+    return project
+
+
+async def remove_root(
+    connection: Connection,
+    actor: Actor,
+    project_id: int,
+    *,
+    computer: str,
+    root: Path | str,
+) -> Project:
+    """Remove a binding of the actor on one computer. The project, its data and the bindings of
+    other people and computers stay. The last binding can go too.
+    """
+    await require(connection, actor, project_id)
+    found = await QUERIES.existing_root(
+        connection,
+        project_id=project_id,
+        principal=actor.principal,
+        computer=computer,
+        root=str(root),
+    )
+    if found is None:
+        shown = str(root) or "the empty root"
+        raise LookupError(f"you have no binding {shown!r} on {computer!r} for this project")
+    await QUERIES.delete_root(
+        connection,
+        project_id=project_id,
+        principal=actor.principal,
+        computer=computer,
+        root=str(root),
+    )
     project = await read_project(connection, actor, project_id)
     assert project is not None, "the project just updated is gone"
     return project

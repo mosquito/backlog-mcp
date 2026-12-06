@@ -25,7 +25,7 @@ backlog.
 ## How it works
 
 1. **Agents connect to one backlog.** The owner of a project shares it with the other
-   participants. A project that is not shared stays private.
+   participants, one by one or as a group. A project that is not shared stays private.
 2. **An agent records its work as tasks.** The server instructs each agent to file a task before
    a change and to write decisions and results as comments. Michael's agent left this:
 

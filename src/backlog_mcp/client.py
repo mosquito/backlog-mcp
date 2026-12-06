@@ -47,6 +47,8 @@ class Registration:
     project: str | None = None
     computer: str | None = None
     root: Path | None = None
+    #: The owner of the new project: a group, or the user who registers it.
+    owner: str | None = None
 
 
 Registrar = Callable[[str, Path, list[ProjectOut]], Registration]
@@ -222,6 +224,7 @@ async def bind_directory(connection: Connection, register: Registrar) -> Project
                 project=chosen.project,
                 name=chosen.name,
                 description=chosen.description,
+                owner=chosen.owner,
             )
     connection.project = project.full_name
     if isinstance(connection.client, Client):

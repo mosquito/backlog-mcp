@@ -157,6 +157,10 @@ backlog --project alice/my-project task list
 
 `backlog task list --project alice/my-project` is an error: no subcommand takes `--project`.
 
+A project of a group has the name of the group as its owner, such as `team/my-project`. When a
+project moves into a group, its old name stops working at once. Change `--project`,
+`BACKLOG_MCP_PROJECT` and the `project` parameter of endpoint URLs that use the old name.
+
 The server never uses its own working directory to select a project for the command. In
 remote mode, the command finds the directory on its own computer and then names the project
 to the server.

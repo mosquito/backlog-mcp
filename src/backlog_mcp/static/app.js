@@ -27,6 +27,7 @@ import { scopeArgs, scopeControls } from "./scope.js";
 import { statisticsPage } from "./statistics.js";
 import { assignmentControl, assignmentsPage } from "./assignments.js";
 import { projectSettings } from "./project-settings.js";
+import { groupsPage } from "./groups.js";
 
 const content = document.querySelector("#content");
 const endpoint = document.documentElement.dataset.endpoint;
@@ -230,6 +231,8 @@ async function render() {
       page = await statisticsPage(target, actions);
     } else if (target.kind === "assigned") {
       page = await assignmentsPage(target, actions);
+    } else if (target.kind === "groups") {
+      page = await groupsPage(target, actions);
     } else if (target.kind === "settings") {
       selectedProject = target.project;
       page = await projectSettings(target.project, actions);
@@ -1063,12 +1066,6 @@ function openSearch() {
 }
 document.querySelector("#search-open").onclick = openSearch;
 document.querySelector("#search-close").onclick = () => dialog.close();
-document.addEventListener("keydown", (e) => {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-    e.preventDefault();
-    openSearch();
-  }
-});
 let searchTimer;
 query.setAttribute("role", "combobox");
 query.setAttribute("aria-autocomplete", "list");

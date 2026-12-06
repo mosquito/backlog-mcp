@@ -21,6 +21,7 @@ FORMAT_VERSION = 1
 #: change counter are not data: the target database makes its own.
 TABLES = (
     "principals",
+    "group_members",
     "projects",
     "project_members",
     "project_roots",
@@ -33,6 +34,7 @@ TABLES = (
 #: The primary key of each table: restore finds an existing row by it.
 KEYS = {
     "principals": ("identity",),
+    "group_members": ("group_identity", "principal"),
     "projects": ("id",),
     "project_members": ("project_id", "principal"),
     "project_roots": ("project_id", "principal", "computer", "root"),

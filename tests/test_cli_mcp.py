@@ -379,3 +379,88 @@ async def test_qualified_project_names_are_not_normalized_as_paths(
 async def test_remote_whoami(remote: RemoteRunner) -> None:
     code, output = await remote("whoami")
     assert code == 0 and "tester" in output and "principal" in output and "computer" not in output
+
+
+async def test_groups_and_project_sharing_from_the_cli(
+    remote: RemoteRunner, backlog: Backlog
+) -> None:
+    await mutate(
+        scope.register(await backlog.open(), backlog.actor, user_identity("bob"), "bob"),
+        backlog.transaction,
+    )
+    assert (await remote("task", "add", "Shared work"))[0] == 0
+    code, output = await remote("groups", "create", "team")
+    assert code == 0 and "team" in output and "owner" in output
+    code, output = await remote("gr", "ga", "team", "bob", "--role", "editor")
+    assert code == 0 and "bob" in output, output
+    assert "bob" in (await remote("gr"))[1]
+    code, output = await remote("projects", "share", "client-workspace", "team")
+    assert code == 0 and "group" in output and "team" in output
+    bob = backlog.view(principal=user_identity("bob"), computer="here")
+    assert [p.slug for p in await scope.read_projects(await bob.open(), bob.actor)] == [
+        "client-workspace"
+    ]
+    assert "team" in (await remote("pr", "pm", "client-workspace"))[1]
+    assert (await remote("pr", "px", "client-workspace", "team"))[0] == 0
+    assert await scope.read_projects(await bob.open(), bob.actor) == []
+    code, output = await remote("groups", "remove", "team", "bob")
+    assert code == 0 and "bob" not in output
+    code, output = await remote("gr", "gx", "team", "tester")
+    assert code == 1 and "one owner" in output
+
+
+async def test_group_projects_from_the_cli(remote: RemoteRunner, backlog: Backlog) -> None:
+    assert (await remote("groups", "create", "team"))[0] == 0
+    code, output = await remote("init", "Team board", "--owner", "team")
+    assert code == 0 and "team/team-board" in output, output
+    project = await mutate(
+        scope.add_project(
+            await backlog.open(), backlog.actor, slug="solo", name="Solo", root="", computer="x"
+        ),
+        backlog.transaction,
+    )
+    code, output = await remote("projects", "move", "tester/solo", "team")
+    assert code == 0 and "team/solo" in output, output
+    moved = await scope.read_project(await backlog.open(), backlog.actor, project.id)
+    assert moved is not None and moved.full_name == "team/solo"
+    code, output = await remote("pr", "pv", "team/solo", "nobody")
+    assert code == 1 and "no user or group" in output
+
+
+async def test_group_deletion_from_the_cli(
+    remote: RemoteRunner, backlog: Backlog, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert (await remote("groups", "create", "team"))[0] == 0
+    # Without --yes, the command asks; a "no" keeps the group.
+    monkeypatch.setattr(cli.Confirm, "ask", lambda *args, **kwargs: False)
+    code, output = await remote("groups", "delete", "team")
+    assert code == 1 and "nothing deleted" in output
+    assert "team" in (await remote("groups"))[1]
+    monkeypatch.setattr(cli.Confirm, "ask", lambda *args, **kwargs: True)
+    code, output = await remote("gr", "gd", "team")
+    assert code == 0 and "deleted group 'team'" in output, output
+    assert (await remote("groups", "create", "team"))[0] == 0
+    # --yes deletes without a question; a group with a project is refused.
+    monkeypatch.setattr(cli.Confirm, "ask", lambda *args, **kwargs: pytest.fail("asked"))
+    assert (await remote("init", "Team board", "--owner", "team"))[0] == 0
+    code, output = await remote("groups", "delete", "team", "--yes")
+    assert code == 1 and "team/team-board" in output
+    assert (await remote("projects", "move", "team/team-board", "tester"))[0] == 0
+    assert (await remote("groups", "delete", "team", "-y"))[0] == 0
+
+
+async def test_unbind_a_directory_from_the_cli(remote: RemoteRunner, backlog: Backlog) -> None:
+    assert (await remote("task", "add", "Bound work"))[0] == 0
+    code, output = await remote("projects", "unbind", "client-workspace", str(remote.root))
+    assert code == 0 and "removed" in output, output
+    project = await scope.project_by_slug(await backlog.open(), backlog.actor, "client-workspace")
+    assert project is not None and project.roots == []
+    code, output = await remote("pr", "pb", "client-workspace", str(remote.root))
+    assert code == 1 and "no binding" in output
+
+
+async def test_groups_command_lists_group_projects(remote: RemoteRunner) -> None:
+    assert (await remote("groups", "create", "team"))[0] == 0
+    assert (await remote("init", "Team board", "--owner", "team"))[0] == 0
+    code, output = await remote("groups")
+    assert code == 0 and "group projects" in output and "team/team-board" in output
