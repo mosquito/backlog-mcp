@@ -1,17 +1,20 @@
 """Agent tokens: people issue, list and revoke them over HTTP; agents use them on /mcp."""
 
+import asyncio
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import pytest
 from aiohttp import ClientSession, encode_basic_auth
 from aiohttp.test_utils import TestServer
 from aiohttp_tiny_mcp import Client
 from aiohttp_tiny_mcp.testing import pick
+from cryptography.hazmat.primitives import serialization
 from helpers import External
 from test_events import call
 
-from backlog_mcp import httpd
+from backlog_mcp import agent_tokens, httpd
 from backlog_mcp.backlog import Backlog
 from backlog_mcp.db import connect
 
@@ -154,3 +157,39 @@ async def test_an_agent_token_acts_as_its_computer(backlog: Backlog, external: E
             "UPDATE agent_tokens SET computer = ? WHERE jti = ?", ["desktop", issued["jti"]]
         )
         assert await mcp_status(server, token) == 401
+
+
+async def test_a_key_that_is_not_committed_is_not_cached(
+    backlog: Backlog, external: External, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A second request must not cache the key of a first request that then rolls back."""
+    saved = agent_tokens.QUERIES.save_agent_signing_key
+    inserted, release = asyncio.Event(), asyncio.Event()
+
+    async def save_then_fail(*args: Any, **kwargs: Any) -> None:
+        await saved(*args, **kwargs)
+        monkeypatch.setattr(agent_tokens.QUERIES, "save_agent_signing_key", saved)
+        inserted.set()
+        await release.wait()
+        raise RuntimeError("the first transaction fails after its insert")
+
+    monkeypatch.setattr(agent_tokens.QUERIES, "save_agent_signing_key", save_then_fail)
+    connection = await backlog.open()
+    first = asyncio.create_task(agent_tokens.keys(backlog, connection))
+    await inserted.wait()
+    second = asyncio.create_task(agent_tokens.keys(backlog, connection))
+    await asyncio.sleep(0.05)
+    release.set()
+    with pytest.raises(RuntimeError):
+        await first
+    cached = await second
+    stored = external.execute("SELECT private_key FROM agent_signing_key")
+    assert len(stored) == 1
+    assert (
+        cached.private.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ).decode("ascii")
+        == stored[0][0]
+    )

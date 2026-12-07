@@ -43,22 +43,27 @@ KEYS: WeakKeyDictionary[Database, Keys] = WeakKeyDictionary()
 
 
 async def keys(backlog: Backlog, connection: Connection) -> Keys:
-    """The signing keys of this database; the first call creates and stores them."""
+    """The signing keys of this database; the first call creates and stores them.
+
+    The first read and the creation run in one transaction: requests share the connection, and
+    a read outside the transaction can see a key that another request has not committed. The
+    cache gets the key only after the commit.
+    """
     found = KEYS.get(backlog.database)
     if found is not None:
         return found
-    pem = await QUERIES.agent_signing_key(connection)
-    if pem is None:
-        created = ed25519.Ed25519PrivateKey.generate()
-        text = created.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        ).decode("ascii")
-        async with backlog.transaction:
+    async with backlog.transaction:
+        pem = await QUERIES.agent_signing_key(connection)
+        if pem is None:
+            created = ed25519.Ed25519PrivateKey.generate()
+            text = created.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            ).decode("ascii")
             # Another server can store its key first; then that key wins.
             await QUERIES.save_agent_signing_key(connection, private_key=text, now=time.time())
-        pem = await QUERIES.agent_signing_key(connection)
+            pem = await QUERIES.agent_signing_key(connection)
     private = serialization.load_pem_private_key(str(pem).encode("ascii"), password=None)
     assert isinstance(private, ed25519.Ed25519PrivateKey), "the stored key is Ed25519"
     found = Keys(private, private.public_key())
