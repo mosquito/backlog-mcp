@@ -190,7 +190,7 @@ and `min_score` is `--min-score`. The command sends one formulation.
 | `projects update` | `pu` | `TARGET`, `--preferred-language LANG` or `--clear-preferred-language` |
 | `projects delete` | `pd` | `TARGET`, `-y`/`--yes` |
 | `projects members` | `pm` | `TARGET` |
-| `projects move` | `pv` | `TARGET OWNER` |
+| `projects move` | `pv` | `TARGET OWNER`, `-y`/`--yes` |
 | `projects unbind` | `pb` | `TARGET DIRECTORY` |
 | `projects share` | `ps` | `TARGET PRINCIPAL`, `--role reader` or `editor` |
 | `projects unshare` | `px` | `TARGET PRINCIPAL` |
@@ -213,8 +213,9 @@ direct access of a user or a group, and `projects members` shows the people and 
 with direct access.
 
 `projects move` gives a project that you own to a group that you own, or to a user: use it
-to take a project out of a group or to hand it over. The user does not confirm, and the
-previous owner stays an editor. `projects unshare TARGET YOUR-NAME` leaves a project. The project keeps its id, tasks, notes, comments, links and
+to take a project out of a group or to hand it over. The receiving user does not confirm,
+and the previous owner stays an editor. The server asks you to confirm the move; the command
+shows the question unless `--yes` is given, and a "no" moves nothing. `projects unshare TARGET YOUR-NAME` leaves a project. The project keeps its id, tasks, notes, comments, links and
 directories; its name changes, for example from `alice/my-project` to `team/my-project`, and
 the old name stops working. An owner that already has a project with the same slug refuses
 it. `init NAME --owner GROUP` creates the project in a group from the start.
@@ -255,7 +256,8 @@ never a user name, and nobody can sign in with it.
 
 `groups delete` removes a group. Only its owner can do it, when nobody else is in the group
 and the group owns no projects; the error names the projects to move out first. The group
-loses its access to other projects. The command asks for confirmation unless `--yes` is given.
+loses its access to other projects. The server asks you to confirm; the command shows the
+question unless `--yes` is given, and a "no" keeps the group.
 
 ```bash
 backlog groups create team

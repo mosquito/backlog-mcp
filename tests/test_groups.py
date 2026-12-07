@@ -8,7 +8,7 @@ from aiohttp import encode_basic_auth
 from aiohttp.test_utils import TestClient, TestServer
 from helpers import mutate
 from test_events import call
-from test_tenants import account
+from test_tenants import account, yes
 
 from backlog_mcp import backlog as scope
 from backlog_mcp import embeddings, httpd
@@ -229,9 +229,9 @@ async def test_groups_over_mcp(backlog: Backlog) -> None:
     app = httpd.application(backlog, basic=["alice:password", "bob:password", "carol:password"])
     async with (
         TestServer(app) as server,
-        account(server, "alice") as alice,
-        account(server, "bob") as bob,
-        account(server, "carol") as carol,
+        account(server, "alice", on_ask=yes) as alice,
+        account(server, "bob", on_ask=yes) as bob,
+        account(server, "carol", on_ask=yes) as carol,
     ):
         created = await call(alice, "group_create", name="team")
         assert [(g["name"], g["role"]) for g in created["items"]] == [("team", "owner")]
@@ -270,9 +270,9 @@ async def test_group_owned_projects_over_mcp(backlog: Backlog) -> None:
     app = httpd.application(backlog, basic=["alice:password", "bob:password", "carol:password"])
     async with (
         TestServer(app) as server,
-        account(server, "alice") as alice,
-        account(server, "bob") as bob,
-        account(server, "carol") as carol,
+        account(server, "alice", on_ask=yes) as alice,
+        account(server, "bob", on_ask=yes) as bob,
+        account(server, "carol", on_ask=yes) as carol,
     ):
         await call(alice, "group_create", name="team")
         await call(alice, "group_member_save", group="team", principal="bob", role="editor")
@@ -319,8 +319,8 @@ async def test_group_deletion_over_mcp(backlog: Backlog) -> None:
     app = httpd.application(backlog, basic=["alice:password", "bob:password"])
     async with (
         TestServer(app) as server,
-        account(server, "alice") as alice,
-        account(server, "bob") as bob,
+        account(server, "alice", on_ask=yes) as alice,
+        account(server, "bob", on_ask=yes) as bob,
     ):
         await call(alice, "group_create", name="team")
         await call(alice, "group_member_save", group="team", principal="bob", role="owner")
@@ -350,8 +350,8 @@ async def test_group_list_shows_the_projects_of_each_group(backlog: Backlog) -> 
     app = httpd.application(backlog, basic=["alice:password", "bob:password"])
     async with (
         TestServer(app) as server,
-        account(server, "alice") as alice,
-        account(server, "bob") as bob,
+        account(server, "alice", on_ask=yes) as alice,
+        account(server, "bob", on_ask=yes) as bob,
     ):
         await call(alice, "group_create", name="team")
         await call(alice, "group_member_save", group="team", principal="bob", role="reader")
@@ -372,9 +372,9 @@ async def test_a_project_owner_gives_a_project_to_another_user(backlog: Backlog)
     app = httpd.application(backlog, basic=["alice:password", "bob:password", "carol:password"])
     async with (
         TestServer(app) as server,
-        account(server, "alice") as alice,
-        account(server, "bob") as bob,
-        account(server, "carol") as carol,
+        account(server, "alice", on_ask=yes) as alice,
+        account(server, "bob", on_ask=yes) as bob,
+        account(server, "carol", on_ask=yes) as carol,
     ):
         project = await call(alice, "project_save", root="", name="Handover")
         task = await call(alice, "task_add", project=project["full_name"], title="Keep me")
@@ -416,3 +416,69 @@ async def test_a_project_owner_gives_a_project_to_another_user(backlog: Backlog)
         assert "already has" in await refused(
             alice, "project_save", project=again["full_name"], owner="bob"
         )
+
+
+@pytest.mark.parametrize("adapter", ["2025-11-25", "2026-07-28"])
+async def test_a_move_and_a_group_delete_ask_the_user(backlog: Backlog, adapter: str) -> None:
+    from aiohttp_tiny_mcp import elicit_accept, elicit_decline
+
+    questions: list[str] = []
+    answer = {"ok": False}
+
+    async def ask(request: Any) -> Any:
+        questions.append(request["params"]["message"])
+        return elicit_accept(answer) if answer is not None else elicit_decline()
+
+    app = httpd.application(backlog, basic=["alice:password", "bob:password"])
+    async with (
+        TestServer(app) as server,
+        account(server, "alice", adapter=adapter, on_ask=ask) as alice,
+        account(server, "bob", on_ask=yes) as bob,
+    ):
+        await call(alice, "group_create", name="team")
+        project = await call(alice, "project_save", root="", name="Board")
+        # A new project in a group and an edit without an owner change do not ask.
+        await call(alice, "project_save", root="", name="Fresh", owner="team")
+        await call(alice, "project_save", project="alice/board", owner="alice", name="Board 2")
+        assert questions == []
+        # No: nothing changes, and the result shows the current project.
+        kept = await call(alice, "project_save", project="alice/board", owner="team")
+        assert kept["full_name"] == "alice/board"
+        assert questions == [
+            "Move project 'alice/board' from alice to team? Its full name "
+            "changes, and the old name stops resolving."
+        ]
+        await call(alice, "group_create", name="crew")
+        kept = await call(alice, "group_delete", group="crew")
+        assert [group["name"] for group in kept["items"]] == ["crew", "team"]
+        assert questions[-1] == "Delete group 'crew'? This cannot be undone."
+        # A move or a delete that the server refuses does not ask.
+        await call(bob, "project_save", root="", name="Board")
+        asked = len(questions)
+        assert "owns projects" in await refused(alice, "group_delete", group="team")
+        assert "already has" in await refused(
+            alice, "project_save", project="alice/board", owner="bob"
+        )
+        assert len(questions) == asked
+        # Yes: the project moves.
+        answer["ok"] = True
+        moved = await call(alice, "project_save", project="alice/board", owner="team")
+        assert (moved["id"], moved["full_name"]) == (project["id"], "team/board")
+
+
+async def test_a_client_that_cannot_ask_cannot_move_or_delete_a_group(backlog: Backlog) -> None:
+    app = httpd.application(backlog, basic=["alice:password"])
+    async with (
+        TestServer(app) as server,
+        account(server, "alice", adapter="2025-11-25") as alice,
+    ):
+        await call(alice, "group_create", name="team")
+        await call(alice, "project_save", root="", name="Board")
+        assert "cannot ask" in await refused(
+            alice, "project_save", project="alice/board", owner="team"
+        )
+        assert "cannot ask" in await refused(alice, "group_delete", group="team")
+        assert (await call(alice, "project_board", project="alice/board"))["project"][
+            "full_name"
+        ] == "alice/board"
+        assert [group["name"] for group in (await call(alice, "group_list"))["items"]] == ["team"]

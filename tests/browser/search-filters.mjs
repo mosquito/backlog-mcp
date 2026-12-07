@@ -10,7 +10,7 @@ let release,
 try {
   await page.route("**/mcp", async (route) => {
     const rpc = route.request().postDataJSON();
-    if (rpc.method === "tools/call" && rpc.params?.name === "guide" && helpFailure) {
+    if (rpc.method === "resources/read" && rpc.params?.uri === "backlog://guide/search" && helpFailure) {
       helpFailure = false;
       return route.fulfill({ status: 503, body: "Unavailable" });
     }
@@ -70,7 +70,7 @@ try {
   await page.locator(".search-help summary").click();
   await page.locator(".search-help summary").click();
   await page.locator(".search-help-content table").waitFor();
-  assert.match(await page.locator(".search-help").innerText(), /A star inside quotes/);
+  assert.match(await page.locator(".search-help").innerText(), /a star after the quotes changes nothing/);
   assert.doesNotMatch(await page.locator(".search-help").innerText(), /SQLite|FTS5/);
   if (process.env.SCREENSHOT_DIR) {
     for (const width of [1280, 390])

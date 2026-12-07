@@ -409,7 +409,9 @@ async def test_groups_and_project_sharing_from_the_cli(
     assert code == 1 and "one owner" in output
 
 
-async def test_group_projects_from_the_cli(remote: RemoteRunner, backlog: Backlog) -> None:
+async def test_group_projects_from_the_cli(
+    remote: RemoteRunner, backlog: Backlog, monkeypatch: pytest.MonkeyPatch
+) -> None:
     assert (await remote("groups", "create", "team"))[0] == 0
     code, output = await remote("init", "Team board", "--owner", "team")
     assert code == 0 and "team/team-board" in output, output
@@ -419,7 +421,12 @@ async def test_group_projects_from_the_cli(remote: RemoteRunner, backlog: Backlo
         ),
         backlog.transaction,
     )
+    # Without --yes, the server question comes to the terminal; a "no" keeps the owner.
+    monkeypatch.setattr(cli.Confirm, "ask", lambda *args, **kwargs: False)
     code, output = await remote("projects", "move", "tester/solo", "team")
+    assert code == 1 and "nothing moved" in output, output
+    monkeypatch.setattr(cli.Confirm, "ask", lambda *args, **kwargs: pytest.fail("asked"))
+    code, output = await remote("projects", "move", "tester/solo", "team", "--yes")
     assert code == 0 and "team/solo" in output, output
     moved = await scope.read_project(await backlog.open(), backlog.actor, project.id)
     assert moved is not None and moved.full_name == "team/solo"
@@ -445,7 +452,7 @@ async def test_group_deletion_from_the_cli(
     assert (await remote("init", "Team board", "--owner", "team"))[0] == 0
     code, output = await remote("groups", "delete", "team", "--yes")
     assert code == 1 and "team/team-board" in output
-    assert (await remote("projects", "move", "team/team-board", "tester"))[0] == 0
+    assert (await remote("projects", "move", "team/team-board", "tester", "-y"))[0] == 0
     assert (await remote("groups", "delete", "team", "-y"))[0] == 0
 
 

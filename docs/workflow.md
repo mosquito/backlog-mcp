@@ -100,8 +100,8 @@ Ask the agent in your own words and name the skill:
 Use the planning skill: we need documentation for the three ways to run the server.
 ```
 
-The agent searches the backlog for context, asks you only for the decisions that change the
-plan, and files an epic with child tasks. Each task holds your request, the verified facts and
+The agent searches the backlog for context, asks you for every decision that the plan needs,
+so that no question stays open for the executor, and files an epic with child tasks. Each task holds your request, the verified facts and
 the acceptance criteria. The tasks are linked `part_of` the epic and `depends_on` each other
 only where the dependency is real, so independent tasks can run in parallel. The agent does not
 start the work.
@@ -117,10 +117,17 @@ cycle: take the ready task with the highest priority, claim it, do the work, ver
 acceptance criterion, commit, write the result as a comment, read the new comments, close the
 task. A bug that is not part of the task becomes a new task and is not fixed on the way.
 
-The agent makes ordinary decisions itself and records them. It stops and asks when the work
-grows past the task, when a requirement must change, or when the next step is hard to undo:
-push, deploy, publish, delete. At the end it gives a short report: the closed tasks with their
-commits, the open questions, and the bugs that it filed.
+Before the first change, the agent asks you everything that is unclear, in one message. A plan
+from the planning skill leaves no open questions, so this list is short or empty. After your
+answers, the agent works to the end without questions. At a fork it takes the safe option: the
+one that stays inside the task, keeps the requirements as written and can be undone. It records
+each such decision as a comment on the task. It does not take a step that is hard to undo and
+that you did not allow: push, deploy, publish, delete. At the end it gives a short report: the
+closed tasks with their commits, the decisions that it took for you, the steps that it left for
+you, and the bugs that it filed.
+
+Both skills talk to you in your language and write tasks and comments in the preferred language
+of the project.
 
 To steer an agent while it works, add a comment to the task in the
 [browser interface](browser.md) or with `backlog task comment`. The agent reads new comments

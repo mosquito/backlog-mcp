@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { MCP, HttpError, RpcError, ToolError } from "../src/backlog_mcp/static/mcp.js";
+import { MCP, HttpError, RpcError, ToolError, headerValue } from "../src/backlog_mcp/static/mcp.js";
 import { route, taskRoute, projectRoute, memoryRoute } from "../src/backlog_mcp/static/dom.js";
 import { changed } from "../src/backlog_mcp/static/editor.js";
 
@@ -14,46 +14,87 @@ function transport(reply) {
   globalThis.fetch = async (url, options) => {
     const body = JSON.parse(options.body);
     calls.push({ url: String(url), options, body });
-    if (body.method === "initialize")
-      return json(
-        body.id,
-        { protocolVersion: "2025-11-25" },
-        { "Mcp-Session-Id": "session-" + calls.length },
-      );
-    if (body.method === "notifications/initialized") return new Response(null, { status: 202 });
     return reply(body, options, calls);
   };
   return calls;
 }
-test("handshake, explicit scope and credentials", async () => {
+test("every request carries the 2026-07-28 context and credentials", async () => {
   const calls = transport((body) =>
     json(body.id, { content: [{ type: "text", text: '{"ok":true}' }] }),
   );
-  const client = new MCP("/mcp", "Bearer secret");
+  const client = new MCP("/mcp", "Bearer secret", async () => ({ action: "decline" }));
   assert.deepEqual(await client.call("task_list", { project: "owner/repo" }), { ok: true });
   assert.deepEqual(
     calls.map((c) => c.body.method),
-    ["initialize", "notifications/initialized", "tools/call"],
+    ["tools/call"],
   );
-  const request = calls[2];
+  const request = calls[0];
   assert.equal(request.url, "https://backlog.test/mcp");
   assert.equal(request.options.headers.Authorization, "Bearer secret");
-  assert.equal(request.options.headers["Mcp-Session-Id"], "session-1");
-  assert.equal(request.options.headers["MCP-Protocol-Version"], "2025-11-25");
+  assert.equal(request.options.headers["Mcp-Session-Id"], undefined);
+  assert.equal(request.options.headers["MCP-Protocol-Version"], "2026-07-28");
+  assert.equal(request.options.headers["Mcp-Method"], "tools/call");
+  assert.equal(request.options.headers["Mcp-Name"], "task_list");
   assert.equal(request.options.credentials, "omit");
   assert.equal(request.options.redirect, "error");
   assert.equal(request.body.params.arguments.project, "owner/repo");
-});
-test("expired sessions reinitialize and retry once", async () => {
-  let attempts = 0;
-  const calls = transport((body) =>
-    ++attempts === 1
-      ? new Response("", { status: 404 })
-      : json(body.id, { content: [{ type: "text", text: "{}" }] }),
-  );
+  const meta = request.body.params._meta;
+  assert.equal(meta["io.modelcontextprotocol/protocolVersion"], "2026-07-28");
+  assert.equal(meta["io.modelcontextprotocol/clientInfo"], undefined);
+  assert.deepEqual(meta["io.modelcontextprotocol/clientCapabilities"], {
+    elicitation: { form: {} },
+  });
+  transport((body) => json(body.id, { content: [{ type: "text", text: "{}" }] }));
   await new MCP("/mcp").call("whoami");
-  assert.equal(calls.filter((c) => c.body.method === "initialize").length, 2);
-  assert.equal(attempts, 2);
+});
+test("header values outside printable ASCII use the base64 sentinel", () => {
+  assert.equal(headerValue("task_list"), "task_list");
+  assert.equal(headerValue("backlog://guide/задачи"), `=?base64?${Buffer.from("backlog://guide/задачи").toString("base64")}?=`);
+  assert.equal(headerValue(" padded"), `=?base64?${Buffer.from(" padded").toString("base64")}?=`);
+});
+test("a tool that needs input is answered and called again (MRTR)", async () => {
+  const question = {
+    method: "elicitation/create",
+    params: {
+      message: "Delete group 'team'? This cannot be undone.",
+      requestedSchema: { type: "object", properties: { ok: { type: "boolean" } } },
+    },
+  };
+  const calls = transport((body) =>
+    body.params.inputResponses
+      ? json(body.id, { content: [{ type: "text", text: '{"items":[]}' }] })
+      : json(body.id, {
+          resultType: "input_required",
+          inputRequests: { "delete-group:team": question },
+          requestState: "sealed",
+        }),
+  );
+  const asked = [];
+  const client = new MCP("/mcp", "", async (params) => {
+    asked.push(params.message);
+    return { action: "accept", content: { ok: true } };
+  });
+  assert.deepEqual(await client.call("group_delete", { group: "team" }), { items: [] });
+  assert.deepEqual(asked, ["Delete group 'team'? This cannot be undone."]);
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls[1].body.params.arguments, { group: "team" });
+  assert.deepEqual(calls[1].body.params.inputResponses, {
+    "delete-group:team": { action: "accept", content: { ok: true } },
+  });
+  assert.equal(calls[1].body.params.requestState, "sealed");
+});
+test("without a handler, questions are declined; endless questions stop", async () => {
+  const question = { method: "elicitation/create", params: { message: "?" } };
+  const calls = transport((body) =>
+    json(body.id, { resultType: "input_required", inputRequests: { again: question } }),
+  );
+  await assert.rejects(new MCP("/mcp").call("group_delete"), /still asks after 8 rounds/);
+  assert.equal(calls.length, 8);
+  assert.deepEqual(calls[1].body.params.inputResponses, { again: { action: "decline" } });
+  assert.deepEqual(
+    calls[0].body.params._meta["io.modelcontextprotocol/clientCapabilities"],
+    {},
+  );
 });
 test("network failures do not retry writes", async () => {
   let attempts = 0;

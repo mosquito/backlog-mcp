@@ -47,7 +47,7 @@ the archive status. Deleting a project asks for confirmation first.
 In **Settings**, **Members** shows people and groups apart. The project owner shares the
 project with a user or a group, changes a role and removes access. **Move project** gives the
 project to a group that you own, or to a user, who does not confirm (you stay an editor and
-can **Leave**); the project name changes, for example to
+can **Leave**). After you choose the new owner, the server asks you to confirm the move; the project name changes, for example to
 `group/slug`, and the old name stops working.
 **Remove** next to one of your bindings on the computer of the browser removes that binding
 after a confirmation.
@@ -60,7 +60,7 @@ the projects that the group owns or that are shared with it, and each member wit
 Group owners add members, change roles and remove members; any member can leave. **New group**
 creates a group, and you become its owner.
 
-**Delete group** removes a group after a confirmation. It works when you are the owner and the
+**Delete group** removes a group after the server asks you to confirm. It works when you are the owner and the
 only member, and the group owns no projects; otherwise the page tells you what to do first.
 
 ## Board and table

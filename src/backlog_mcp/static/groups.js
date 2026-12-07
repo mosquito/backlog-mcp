@@ -163,22 +163,23 @@ function summary(list) {
   return shown + more;
 }
 
-/** Delete a group: allowed for its owner when nobody else is in it and it owns no projects. */
-function deletion(group, { call, navigate }) {
+/** Delete a group: allowed for its owner when nobody else is in it and it owns no projects.
+ * The server asks the person to confirm; a "no" keeps the group. */
+function deletion(group, { call, notify, navigate }) {
   const alone = group.members.length === 1;
   const remove = button(
     "Delete group",
-    () =>
-      modal({
-        title: "Delete group",
-        description: `Delete ${group.name}? Projects shared with the group lose this access. This cannot be undone.`,
-        action: "Delete group",
-        danger: true,
-        onSubmit: async () => {
-          await call("group_delete", { group: group.name });
-          navigate(groupsRoute());
-        },
-      }),
+    async () => {
+      remove.disabled = true;
+      try {
+        const left = await call("group_delete", { group: group.name });
+        if (!left.items.some((item) => item.name === group.name)) navigate(groupsRoute());
+      } catch (error) {
+        notify(error);
+      } finally {
+        remove.disabled = false;
+      }
+    },
     "destructive",
   );
   remove.disabled = !alone;

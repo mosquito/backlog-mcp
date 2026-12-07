@@ -766,15 +766,33 @@ async def group_member_save(
     icons=[Icons.TRASH_CAN],
 )
 async def group_delete(
-    args: DeleteGroup, backlog: Backlog, connection: Connection, transaction: Transaction
+    args: DeleteGroup,
+    ex: Exchange,
+    backlog: Backlog,
+    connection: Connection,
+    transaction: Transaction,
 ) -> Groups:
     """Delete a group. Only its owner can do it, when the owner is its only member and the group
     owns no projects. The group loses its access to other projects.
+
+    Call it only when the user asked to delete this group. The tool always asks the user to
+    confirm; when the user declines, the group stays. A client that cannot ask is refused; the
+    terminal command `backlog groups delete` asks there instead.
     Read backlog://guide/projects for rules."""
     from .auth import user_identity
 
+    group = user_identity(args.group)
+    await scope.check_group_deletion(connection, backlog.actor, group)
+    if not confirmed(
+        ex,
+        f"delete-group:{group}",
+        f"Delete group {args.group!r}? This cannot be undone.",
+        f"this client cannot ask the user, so it cannot delete group {args.group!r}; "
+        "use a client with elicitation, or `backlog groups delete`",
+    ):
+        return await group_list_result(backlog, connection)
     async with transaction:
-        await scope.delete_group(connection, backlog.actor, user_identity(args.group))
+        await scope.delete_group(connection, backlog.actor, group)
     embeddings.invalidate(backlog)
     return await group_list_result(backlog, connection)
 
@@ -835,8 +853,8 @@ class SaveProject(BaseModel):
         description=(
             "A username or a group that you own. A new project belongs to you or to the group. "
             "An existing project that you own moves to the group or to the user, without the "
-            "user's confirmation; its full name becomes owner/slug and the old name stops "
-            "resolving."
+            "receiving user's consent; its full name becomes owner/slug and the old name stops "
+            "resolving. A move asks you to confirm first."
         ),
     )
 
@@ -1231,13 +1249,38 @@ async def project_list(args: ListProjects, backlog: Backlog, connection: Connect
     title="Register or update a project", annotations=Hint.IDEMPOTENT, icons=[Icons.FLOPPY_DISK]
 )
 async def project_save(
-    args: SaveProject, backlog: Backlog, connection: Connection, transaction: Transaction
+    args: SaveProject,
+    ex: Exchange,
+    backlog: Backlog,
+    connection: Connection,
+    transaction: Transaction,
 ) -> ProjectOut:
     """Register a project or update its name, description, language, or archive status.
 
     `preferred_language` sets the language for project work and task text. Omit it to keep
     the current value, or send null to clear it. New projects default to null.
+
+    An `owner` that differs from the current owner moves the project. Do it only when the user
+    asked for this move. The tool asks the user to confirm before it writes anything; when the
+    user declines, nothing changes and the result shows the project as it is. A client that
+    cannot ask cannot move a project; the terminal command `backlog projects move` asks there.
     Read backlog://guide/projects for rules."""
+    if args.owner is not None:
+        from .auth import user_identity
+
+        current = await backlog.existing(connection, args.project, args.root)
+        target = user_identity(args.owner)
+        if current is not None and current.owner != target:
+            await scope.check_move(connection, backlog.actor, current.id, target)
+            moved = f"{current.full_name!r} from {owner_name(current.owner)} to {args.owner}"
+            if not confirmed(
+                ex,
+                f"move-project:{current.id}:{target}",
+                f"Move project {moved}? Its full name changes, and the old name stops resolving.",
+                f"this client cannot ask the user, so it cannot move project {moved}; "
+                "use a client with elicitation, or `backlog projects move`",
+            ):
+                return project_out(current, computer=backlog.computer, principal=backlog.principal)
     project = await backlog.save(
         connection,
         transaction,
@@ -1666,6 +1709,22 @@ async def task_move(
     await changed(task_event(task, Action.MOVED, computer=backlog.computer))
     await invalidate_linked_tasks(await linked_tasks(backlog, task_id=task.id), backlog)
     return task_out(task)
+
+
+def confirmed(ex: Exchange, key: str, question: str, refusal: str) -> bool:
+    """Return the user's answer to a yes-or-no `question`.
+
+    Without an answer, this raises `NeedInput`, and the handler runs again with the answer.
+    A client that cannot ask gets `PermissionError` with `refusal`.
+    """
+    answer = ex.answers.get(key)
+    if answer is None:
+        if not ex.can_ask:
+            raise PermissionError(refusal)
+        raise NeedInput(
+            {key: elicit(question, {"type": "object", "properties": {"ok": {"type": "boolean"}}})}
+        )
+    return bool(answer.get("ok"))
 
 
 async def confirm_cross_project_delete(

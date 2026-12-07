@@ -260,7 +260,7 @@ wheels = [
 
 [[package]]
 name = "backlog-tiny-mcp"
-version = "0.37.0"
+version = "0.38.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp-tiny-mcp", extra = ["jwt", "skills"] },

@@ -98,17 +98,21 @@ function operation(fn) {
     }
   };
 }
+/** Show a yes-or-no question of the server. Other questions are declined. */
+async function ask(request) {
+  if (request.requestedSchema?.properties?.ok?.type !== "boolean") return { action: "decline" };
+  const deletion = request.message.startsWith("Delete ");
+  const ok = await modal({
+    title: deletion ? "Confirm deletion" : "Confirm",
+    description: request.message,
+    action: deletion ? "Delete permanently" : request.message.split(" ", 1)[0] || "Confirm",
+    danger: true,
+  });
+  return { action: "accept", content: { ok } };
+}
 async function connect(auth = authorization(loadCredentials(endpoint))) {
   client?.close();
-  client = new MCP(endpoint, auth, async (request) => {
-    if (request.requestedSchema?.properties?.ok?.type !== "boolean")
-      return { action: "decline" };
-    const ok = await modal({
-      title: "Confirm deletion", description: request.message,
-      action: "Delete permanently", danger: true,
-    });
-    return { action: "accept", content: { ok } };
-  });
+  client = new MCP(endpoint, auth, ask);
   identity = await client.call("whoami");
   document.querySelector("#principal").textContent = identity.principal;
   document.querySelector("#logout").hidden = false;
@@ -947,12 +951,9 @@ syntaxHelp.addEventListener("toggle", async () => {
   const source = client;
   syntaxContent.replaceChildren(el("p", {}, "Loading query syntax…"));
   try {
-    const response = await source.request("tools/call", {
-      name: "guide", arguments: { topic: "search" },
-    });
-    const text = (response.content || []).filter(item => item.type === "text")
-      .map(item => item.text).join("\n");
-    if (response.isError || !text) throw new Error(text || "Query syntax is unavailable.");
+    const response = await source.request("resources/read", { uri: "backlog://guide/search" });
+    const text = (response.contents || []).map(item => item.text || "").join("\n");
+    if (!text) throw new Error("Query syntax is unavailable.");
     if (source !== client) return;
     syntaxContent.replaceChildren(markdown(text));
     syntaxClient = source;

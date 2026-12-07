@@ -66,7 +66,7 @@ from .models import (
 from .models import (
     Stats as StatsOut,
 )
-from .names import default_user, principal_label
+from .names import default_user, principal_label, principal_user
 from .records import NOTE_LIMIT, Note, Task, check_note
 from .render import (
     board_panel,
@@ -931,12 +931,17 @@ class ProjectMove(Command):
 
     target: str = argclass.Argument("target", help="Project slug, or a path inside it")
     owner: str = argclass.Argument("owner", help="A group that you own, or a username")
+    yes: bool = argclass.Argument("-y", "--yes", default=False, help="Move without asking")
 
     async def __call__(self) -> int:
         old = self.target
         project = await self.connection.call(
             ProjectOut, "project_save", project=self.target, owner=self.owner
         )
+        if principal_user(project.owner) != principal_user(self.owner):
+            # The server asked, and the answer was no.
+            warn("nothing moved")
+            return 1
         note(
             f"moved {old!r} to {project.full_name!r}; "
             "the old name no longer resolves, so update --project and ?project= settings"
@@ -1083,14 +1088,11 @@ class GroupDelete(Command):
     yes: bool = argclass.Argument("-y", "--yes", default=False, help="Delete without asking")
 
     async def __call__(self) -> int:
-        if not self.yes and not Confirm.ask(
-            f"delete group {self.group!r}? It loses its access to other projects.",
-            default=False,
-            console=errors,
-        ):
+        found = await self.connection.call(Groups, "group_delete", group=self.group)
+        if any(group.name == self.group for group in found.items):
+            # The server asked, and the answer was no.
             warn("nothing deleted")
             return 1
-        found = await self.connection.call(Groups, "group_delete", group=self.group)
         note(f"deleted group {self.group!r}")
         console.print(groups_table(found))
         return 0
