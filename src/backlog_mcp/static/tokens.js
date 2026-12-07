@@ -5,7 +5,6 @@ import {
   issueToken,
   listTokens,
   revokeToken,
-  tokenHeader,
 } from "./agent-tokens.js";
 
 export const tokensRoute = "/ui/?view=tokens";
@@ -69,7 +68,7 @@ export async function newToken(header, suggestedName = "") {
   return issued;
 }
 
-export async function tokensPage(target, { call, endpoint, notify }) {
+export async function tokensPage(target, { call, authorization, notify }) {
   const identity = await call("whoami", {});
   const page = el("section", { class: "tokens-page" });
   const heading = el("div", { class: "eyebrow" }, "Agent tokens");
@@ -85,7 +84,8 @@ export async function tokensPage(target, { call, endpoint, notify }) {
     );
     return page;
   }
-  const header = tokenHeader(endpoint);
+  // The active connection, not the storage: at sign-in the page renders before the save.
+  const header = authorization;
   const list = el("div", { class: "token-list" });
   async function refresh() {
     const data = await listTokens(header);

@@ -61,6 +61,10 @@ const actions = {
   get principal() {
     return identity?.principal;
   },
+  /** The Authorization header of the active connection, for requests outside MCP. */
+  get authorization() {
+    return client?.authorization || "";
+  },
 };
 function navigate(href) {
   const url = new URL(href, location.href);
