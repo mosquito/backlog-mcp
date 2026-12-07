@@ -147,8 +147,9 @@ export async function tokensPage(target, { call, authorization, notify }) {
           try {
             const issued = await newToken(header);
             if (!issued) return;
-            await refresh();
+            // The server cannot show the token again: show it before anything else can fail.
             await showToken(issued.token);
+            await refresh();
           } catch (error) {
             notify(error);
           }
