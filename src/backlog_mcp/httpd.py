@@ -148,15 +148,22 @@ def token_routes(backlog: Backlog) -> list[web.RouteDef]:
 
     async def issue(request: web.Request) -> web.Response:
         principal = caller(request)
+        usage = 'send {"computer": "...", "name": "...", "days": N}'
         try:
             body = await request.json()
-            computer = str(body["computer"])
-            name = str(body["name"])
-            days = int(body["days"])
-        except (ValueError, KeyError, TypeError) as error:
-            raise web.HTTPBadRequest(
-                text='send {"computer": "...", "name": "...", "days": N}'
-            ) from error
+        except ValueError as error:
+            raise web.HTTPBadRequest(text=usage) from error
+        # Check the JSON types: a conversion would turn null into "None" and 3650.9 into 3650.
+        if not isinstance(body, dict):
+            raise web.HTTPBadRequest(text=usage)
+        computer, name, days = body.get("computer"), body.get("name"), body.get("days")
+        if (
+            not isinstance(computer, str)
+            or not isinstance(name, str)
+            or not isinstance(days, int)
+            or isinstance(days, bool)
+        ):
+            raise web.HTTPBadRequest(text=usage)
         try:
             token, item = await agent_tokens.issue(
                 backlog, await backlog.open(), principal, computer, name, days

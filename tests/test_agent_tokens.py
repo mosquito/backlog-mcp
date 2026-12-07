@@ -108,6 +108,12 @@ async def test_an_agent_token_cannot_manage_tokens(backlog: Backlog) -> None:
                 {"computer": "x", "days": 1},
                 {"name": "x", "days": 1},
                 {"computer": "two words", "name": "x", "days": 1},
+                {"computer": None, "name": "x", "days": 1},
+                {"computer": "x", "name": None, "days": 1},
+                {"computer": "x", "name": "x", "days": True},
+                {"computer": "x", "name": "x", "days": 30.5},
+                {"computer": "x", "name": "x", "days": "30"},
+                ["computer", "x"],
             ):
                 response = await session.post(server.make_url("/tokens"), json=body)
                 assert response.status == 400, body
