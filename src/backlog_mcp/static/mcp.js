@@ -1,4 +1,15 @@
-/** Minimal Streamable HTTP client. Credentials only leave through this endpoint. */
+/** Minimal Streamable HTTP client for MCP 2026-07-28. Credentials only leave through this endpoint.
+ *
+ * The revision has no session: every request carries the client context in `_meta`. A tool that
+ * needs an answer from the person returns `input_required` (MRTR); the client asks and sends the
+ * call again with the answers.
+ */
+export const VERSION = "2026-07-28";
+/** The most question rounds of one call, as in aiohttp-tiny-mcp. */
+const ASK_ROUNDS = 8;
+/** The parameter that `Mcp-Name` mirrors, by method. */
+const NAMED = { "tools/call": "name", "resources/read": "uri", "prompts/get": "name" };
+
 export class HttpError extends Error {
   constructor(response) {
     super(
@@ -21,6 +32,14 @@ export class RpcError extends Error {
 }
 export class ToolError extends Error {}
 
+/** A header value: plain printable ASCII as is, anything else as UTF-8 in a base64 sentinel. */
+export function headerValue(text) {
+  const value = String(text);
+  if (value === value.trim() && /^[\x20-\x7e]*$/.test(value)) return value;
+  const bytes = new TextEncoder().encode(value);
+  return `=?base64?${btoa(String.fromCharCode(...bytes))}?=`;
+}
+
 export class MCP {
   constructor(endpoint, authorization = "", onElicit = null) {
     this.url = new URL(endpoint, location.origin);
@@ -28,48 +47,50 @@ export class MCP {
       throw new Error("The MCP endpoint must use this origin.");
     this.authorization = authorization;
     this.onElicit = onElicit;
-    this.session = null;
     this.counter = 0;
-    this.ready = null;
-    this.version = "2025-11-25";
     this.abort = new AbortController();
   }
   close() {
     this.abort.abort();
-    this.session = null;
-    this.ready = null;
   }
-  async send(method, params = {}, notification = false) {
-    const id = notification ? undefined : ++this.counter;
+  /** The client context of each request. `clientInfo` is optional and needs a version, so it
+   * is not sent. */
+  context() {
+    return {
+      "io.modelcontextprotocol/protocolVersion": VERSION,
+      "io.modelcontextprotocol/clientCapabilities": this.onElicit
+        ? { elicitation: { form: {} } }
+        : {},
+    };
+  }
+  async request(method, params = {}) {
+    const id = ++this.counter;
     const headers = {
       "Content-Type": "application/json",
       Accept: "application/json, text/event-stream",
-      "MCP-Protocol-Version": this.version,
+      "MCP-Protocol-Version": VERSION,
+      "Mcp-Method": method,
     };
+    if (NAMED[method] && params[NAMED[method]] !== undefined)
+      headers["Mcp-Name"] = headerValue(params[NAMED[method]]);
     if (this.authorization) headers.Authorization = this.authorization;
-    if (this.session) headers["Mcp-Session-Id"] = this.session;
+    const body = { ...params, _meta: { ...params._meta, ...this.context() } };
     const response = await fetch(this.url, {
       method: "POST",
       headers,
       credentials: "omit",
       redirect: "error",
       signal: this.abort.signal,
-      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
+      body: JSON.stringify({ jsonrpc: "2.0", id, method, params: body }),
     });
     if (!response.ok) {
-      if (response.status === 401 || response.status === 404) {
+      if (response.status === 401) {
         await response.body?.cancel();
         throw new HttpError(response);
       }
-      const body = await response.json().catch(() => null);
-      if (body?.error) throw new RpcError(body.error);
+      const failure = await response.json().catch(() => null);
+      if (failure?.error) throw new RpcError(failure.error);
       throw new HttpError(response);
-    }
-    const session = response.headers.get("Mcp-Session-Id");
-    if (session) this.session = session;
-    if (notification) {
-      await response.body?.cancel();
-      return;
     }
     const match = (frame) => frame.id === id || (frame.id === null && frame.error);
     const unwrap = (frame) => {
@@ -99,25 +120,7 @@ export class MCP {
             data = [];
             if (!text.trim()) continue;
             const frame = JSON.parse(text);
-            if (frame.method === "elicitation/create" && frame.id !== undefined) {
-              const result = this.onElicit
-                ? await this.onElicit(frame.params)
-                : { action: "decline" };
-              const reply = await fetch(this.url, {
-                method: "POST",
-                headers: {
-                  ...headers,
-                  ...(this.session ? { "Mcp-Session-Id": this.session } : {}),
-                },
-                credentials: "omit",
-                redirect: "error",
-                signal: this.abort.signal,
-                body: JSON.stringify({ jsonrpc: "2.0", id: frame.id, result }),
-              });
-              if (!reply.ok) throw new HttpError(reply);
-              await reply.body?.cancel();
-              continue;
-            }
+            // Progress and log notifications are not shown.
             if (match(frame)) return unwrap(frame);
           }
         }
@@ -127,44 +130,29 @@ export class MCP {
       await reader.cancel();
     }
   }
-  async initialize() {
-    if (!this.ready)
-      this.ready = (async () => {
-        const result = await this.send("initialize", {
-          protocolVersion: this.version,
-          capabilities: this.onElicit ? { elicitation: { form: {} } } : {},
-          clientInfo: { name: "backlog-web", version: "0.32.1" },
-        });
-        if (!["2025-11-25", "2025-06-18", "2025-03-26"].includes(result.protocolVersion))
-          throw new Error("Unsupported MCP protocol version.");
-        this.version = result.protocolVersion;
-        await this.send("notifications/initialized", {}, true);
-      })().catch((error) => {
-        this.ready = null;
-        throw error;
-      });
-    return this.ready;
+  /** Answer one input request of the server. A question that nobody can answer is declined. */
+  async answer(request) {
+    if (request.method !== "elicitation/create" || !this.onElicit) return { action: "decline" };
+    return this.onElicit(request.params || {});
   }
-  async request(method, params = {}) {
-    await this.initialize();
-    let result;
-    const previous = this.session;
-    try {
-      result = await this.send(method, params);
-    } catch (error) {
-      if (!(error instanceof HttpError) || error.status !== 404) throw error;
-      // A concurrent request may already have replaced the expired session.
-      if (this.session === previous) {
-        this.session = null;
-        this.ready = null;
-      }
-      await this.initialize();
-      result = await this.send(method, params);
+  /** Call a tool; answer each round of questions and send the call again with all answers. */
+  async callTool(name, args = {}) {
+    const answers = {};
+    let state;
+    for (let round = 0; round < ASK_ROUNDS; round++) {
+      const params = { name, arguments: args };
+      if (Object.keys(answers).length) params.inputResponses = { ...answers };
+      if (state !== undefined && state !== null) params.requestState = state;
+      const result = await this.request("tools/call", params);
+      if (result?.resultType !== "input_required") return result;
+      for (const [key, request] of Object.entries(result.inputRequests || {}))
+        answers[key] = await this.answer(request);
+      state = result.requestState;
     }
-    return result;
+    throw new Error(`${name} still asks after ${ASK_ROUNDS} rounds.`);
   }
   async call(name, args = {}) {
-    const result = await this.request("tools/call", { name, arguments: args });
+    const result = await this.callTool(name, args);
     const text = (result.content || [])
       .filter((block) => block.type === "text")
       .map((block) => block.text)
