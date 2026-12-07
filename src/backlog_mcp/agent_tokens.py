@@ -1,7 +1,9 @@
 """Agent tokens: JWTs that backlog signs for agents of a person, revocable by `jti`.
 
-A person issues, lists and revokes their own tokens over HTTP. The Ed25519 signing key is
-created on first use and kept in the database, so every server on one database shares it.
+A person issues, lists and revokes their own tokens over HTTP. Each token is for one computer:
+the `computer` claim and the stored row name it, and the row is the source of truth. The Ed25519
+signing key is created on first use and kept in the database, so every server on one database
+shares it.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from aiohttp_tiny_mcp import Principal
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric import ed25519
 
+from . import computer as computers
 from .backlog import Backlog
 from .db import QUERIES, Connection, Database
 
@@ -75,6 +78,7 @@ def record(row: Any) -> dict[str, Any]:
     )
     return {
         "jti": row["jti"],
+        "computer": row["computer"],
         "name": row["name"],
         "created_at": row["created_at"],
         "expires_at": row["expires_at"],
@@ -84,9 +88,15 @@ def record(row: Any) -> dict[str, Any]:
 
 
 async def issue(
-    backlog: Backlog, connection: Connection, principal: str, name: str, days: int
+    backlog: Backlog,
+    connection: Connection,
+    principal: str,
+    computer: str,
+    name: str,
+    days: int,
 ) -> tuple[str, dict[str, Any]]:
-    """Sign a new token for `principal`; return it once, with its stored record."""
+    """Sign a new token for `principal` on `computer`; return it once, with its stored record."""
+    computer = computers.check(computer)
     name = name.strip()
     if not name or len(name) > 200:
         raise ValueError("a token needs a name of 1 to 200 characters")
@@ -97,7 +107,14 @@ async def issue(
     jti = uuid.uuid4().hex
     expires_at = now + days * DAY
     token = jwt.encode(
-        {"iss": ISSUER, "sub": principal, "jti": jti, "iat": int(now), "exp": int(expires_at)},
+        {
+            "iss": ISSUER,
+            "sub": principal,
+            "computer": computer,
+            "jti": jti,
+            "iat": int(now),
+            "exp": int(expires_at),
+        },
         signing.private,
         algorithm="EdDSA",
     )
@@ -106,6 +123,7 @@ async def issue(
             connection,
             jti=jti,
             principal=principal,
+            computer=computer,
             name=name,
             now=now,
             expires_at=float(int(expires_at)),
@@ -128,8 +146,14 @@ async def revoke(backlog: Backlog, connection: Connection, principal: str, jti: 
     return True
 
 
+def computer_of(principal: Principal) -> str:
+    """The computer of a principal that an agent token authenticated."""
+    return str(principal.claims["computer"])
+
+
 class AgentTokenVerifier:
-    """Verify agent tokens: a valid signature and a stored, active `jti` of the same owner."""
+    """Verify agent tokens: a valid signature and a stored, active `jti` of the same owner and
+    computer."""
 
     def __init__(self, backlog: Backlog) -> None:
         self.backlog = backlog
@@ -143,7 +167,7 @@ class AgentTokenVerifier:
                 signing.public,
                 algorithms=["EdDSA"],
                 issuer=ISSUER,
-                options={"require": ["exp", "sub", "jti", "iss"]},
+                options={"require": ["exp", "sub", "jti", "iss", "computer"]},
             )
         except jwt.PyJWTError:
             return None
@@ -151,6 +175,7 @@ class AgentTokenVerifier:
         if (
             row is None
             or row["principal"] != claims["sub"]
+            or row["computer"] != claims["computer"]
             or row["revoked_at"] is not None
             or row["expires_at"] <= time.time()
         ):

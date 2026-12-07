@@ -30,8 +30,9 @@ async function request(header, method, path = "", body = undefined) {
 }
 
 export const listTokens = (header) => request(header, "GET");
-export const issueToken = (header, name, days) =>
-  request(header, "POST", "", { name, days: Number(days) });
+/** Issue a token for one computer: requests with it act as that computer. */
+export const issueToken = (header, computer, name, days) =>
+  request(header, "POST", "", { computer, name, days: Number(days) });
 export const revokeToken = (header, jti) =>
   request(header, "DELETE", "/" + encodeURIComponent(jti));
 

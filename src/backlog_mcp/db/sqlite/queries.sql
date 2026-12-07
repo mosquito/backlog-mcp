@@ -606,16 +606,16 @@ SELECT private_key FROM agent_signing_key WHERE id = 1;
 INSERT INTO agent_signing_key(id, private_key, created_at) VALUES (1, :private_key, :now)
 ON CONFLICT(id) DO NOTHING;
 
--- name: add_agent_token(jti, principal, name, now, expires_at)!
-INSERT INTO agent_tokens(jti, principal, name, created_at, expires_at)
-VALUES (:jti, :principal, :name, :now, :expires_at);
+-- name: add_agent_token(jti, principal, computer, name, now, expires_at)!
+INSERT INTO agent_tokens(jti, principal, computer, name, created_at, expires_at)
+VALUES (:jti, :principal, :computer, :name, :now, :expires_at);
 
 -- name: agent_token(jti)^
-SELECT jti, principal, name, created_at, expires_at, revoked_at FROM agent_tokens
+SELECT jti, principal, computer, name, created_at, expires_at, revoked_at FROM agent_tokens
 WHERE jti = :jti;
 
 -- name: agent_tokens(principal)
-SELECT jti, name, created_at, expires_at, revoked_at FROM agent_tokens
+SELECT jti, computer, name, created_at, expires_at, revoked_at FROM agent_tokens
 WHERE principal = :principal ORDER BY created_at DESC, jti;
 
 -- name: revoke_agent_token(jti, principal, now)!

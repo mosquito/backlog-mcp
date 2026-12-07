@@ -110,7 +110,14 @@ own tokens only for agents, see the next section.
 When any authentication is configured, a person can issue tokens for their agents. An agent
 token is a JWT that the server signs with its own Ed25519 key, issuer `backlog-mcp/agent`. It
 acts as the person who issued it, with all their access, and `whoami` reports the
-authentication type `agent`. Because of agent tokens, a server with only Basic accounts also
+authentication type `agent`.
+
+Each token is for one computer. The token carries it in the `computer` claim, and the server
+keeps it with the record of the token; the record decides. A request with the token works as
+that computer, without `?computer=`. A request with `?computer=` for another computer gets
+HTTP 403.
+
+Because of agent tokens, a server with only Basic accounts also
 offers `Bearer` in its `WWW-Authenticate` challenge.
 
 The server creates the signing key on first use and keeps it in the database, so tokens stay
@@ -124,8 +131,8 @@ make or revoke tokens:
 
 | Request | Result |
 | --- | --- |
-| `POST /tokens` with `{"name": "laptop", "days": 30}` | The token, once, with its record |
-| `GET /tokens` | Your tokens: `jti`, name, times and state (`active`, `expired`, `revoked`) |
+| `POST /tokens` with `{"computer": "laptop", "name": "laptop", "days": 30}` | The token, once, with its record |
+| `GET /tokens` | Your tokens: `jti`, computer, name, times and state (`active`, `expired`, `revoked`) |
 | `DELETE /tokens/<jti>` | Revokes your token |
 
 A token lives from 1 to 3650 days. The server keeps only the record of a token, never the token
@@ -133,7 +140,7 @@ itself. A revoked, expired or unknown token gets HTTP 401 on the next request.
 
 ```bash
 curl -u alice:secret -H 'Content-Type: application/json' \
-    -d '{"name": "laptop", "days": 30}' https://backlog.example/tokens
+    -d '{"computer": "laptop", "name": "laptop", "days": 30}' https://backlog.example/tokens
 ```
 
 ### How clients send credentials

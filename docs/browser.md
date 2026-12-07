@@ -66,8 +66,9 @@ only member, and the group owns no projects; otherwise the page tells you what t
 ## Agent tokens
 
 Your name in the header, or **Manage agent tokens** on the Connect agent page, opens the list of
-your agent tokens: name, creation time, expiry and state. **New token** asks for a name and a
-lifetime and shows the token once, with a copy button. **Revoke** stops a token after a
+your agent tokens: name, computer, creation time, expiry and state. **New token** asks for the
+computer, a name and a lifetime and shows the token once, with a copy button. An agent with the
+token works as that computer only. **Revoke** stops a token after a
 confirmation. On the Connect agent page, **Issue an agent token** makes a token for the computer
 name and puts it into the generated setup. A browser that signed in with an agent token cannot
 manage tokens; sign in with your own account for that.

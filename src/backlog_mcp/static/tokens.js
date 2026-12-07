@@ -41,19 +41,29 @@ export function showToken(token) {
   });
 }
 
-/** Ask for a name and a lifetime, then issue a token. Return it, or null on cancel. */
+/** Ask for a computer, a name and a lifetime, then issue a token. Return it, or null on cancel. */
 export async function newToken(header, suggestedName = "") {
-  const name = el("input", { required: true, maxLength: 200, value: suggestedName });
+  const computer = el("input", {
+    required: true,
+    maxLength: 63,
+    pattern: "[A-Za-z0-9][A-Za-z0-9._\\-]*",
+    autocomplete: "off",
+    spellcheck: false,
+  });
+  // An empty name takes the computer name.
+  const name = el("input", { maxLength: 200, value: suggestedName, placeholder: "Same as the computer" });
   const days = select(TOKEN_DAYS.map(String), "90", { "aria-label": "Lifetime" });
   for (const option of days.options) option.textContent = daysLabel(Number(option.value));
   let issued = null;
   await modal({
     title: "New agent token",
-    description: "An agent with this token acts as you, with all your access.",
-    content: [field("Name", name), field("Lifetime", days)],
+    description:
+      "An agent with this token acts as you, with all your access, on the computer that you name.",
+    content: [field("Computer", computer), field("Name", name), field("Lifetime", days)],
     action: "Issue token",
     onSubmit: async () => {
-      issued = await issueToken(header, name.value.trim(), days.value);
+      const host = computer.value.trim();
+      issued = await issueToken(header, host, name.value.trim() || host, days.value);
     },
   });
   return issued;
@@ -89,7 +99,7 @@ export async function tokensPage(target, { call, endpoint, notify }) {
           el(
             "span",
             { class: "muted" },
-            `created ${date(item.created_at)} · ${item.state === "revoked" ? `revoked ${date(item.revoked_at)}` : `expires ${date(item.expires_at)}`}`,
+            `on ${item.computer} · created ${date(item.created_at)} · ${item.state === "revoked" ? `revoked ${date(item.revoked_at)}` : `expires ${date(item.expires_at)}`}`,
           ),
           item.state === "active"
             ? el(

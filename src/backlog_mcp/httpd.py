@@ -52,7 +52,8 @@ def bind(backlog: Backlog, configured: Registry | None = None) -> Middleware:
 
     `?computer=<name>` serves the request as that computer and `?project=<slug>` fixes its
     project, so one server answers for every computer of its user. Without a computer name,
-    the request uses `unknown` instead of the server's computer name.
+    the request uses `unknown` instead of the server's computer name. An agent token fixes the
+    computer: the request uses the computer of the token, and another `?computer=` gets 403.
     """
 
     @web.middleware
@@ -66,6 +67,14 @@ def bind(backlog: Backlog, configured: Registry | None = None) -> Middleware:
                 principal = request[PRINCIPAL]
                 identity = principal.namespace
                 assert identity, "authenticated users must have a storage identity"
+                if auth_type(request, principal) == "agent":
+                    own = agent_tokens.computer_of(principal)
+                    asked = request.query.get("computer") or own
+                    if asked != own:
+                        raise web.HTTPForbidden(
+                            text=f"this agent token is for computer {own!r}, not {asked!r}"
+                        )
+                    computer = own
                 async with backlog.transaction:
                     await register(
                         connection,
@@ -141,13 +150,16 @@ def token_routes(backlog: Backlog) -> list[web.RouteDef]:
         principal = caller(request)
         try:
             body = await request.json()
+            computer = str(body["computer"])
             name = str(body["name"])
             days = int(body["days"])
         except (ValueError, KeyError, TypeError) as error:
-            raise web.HTTPBadRequest(text='send {"name": "...", "days": N}') from error
+            raise web.HTTPBadRequest(
+                text='send {"computer": "...", "name": "...", "days": N}'
+            ) from error
         try:
             token, item = await agent_tokens.issue(
-                backlog, await backlog.open(), principal, name, days
+                backlog, await backlog.open(), principal, computer, name, days
             )
         except ValueError as error:
             raise web.HTTPBadRequest(text=str(error)) from error

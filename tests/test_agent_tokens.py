@@ -27,30 +27,32 @@ def bearer(token: str) -> dict[str, str]:
 
 
 @asynccontextmanager
-async def agent(server: TestServer, token: str) -> AsyncIterator[Client]:
+async def agent(server: TestServer, token: str, query: str = "") -> AsyncIterator[Client]:
     """An MCP client that signs in with an agent token."""
     async with (
         ClientSession(headers=bearer(token)) as session,
-        Client(
-            str(server.make_url("/mcp?computer=agent")), pick("2026-07-28"), session=session
-        ) as client,
+        Client(str(server.make_url("/mcp" + query)), pick("2026-07-28"), session=session) as client,
     ):
         await client.initialize()
         yield client
 
 
-async def issue(server: TestServer, user: str, name: str = "laptop", days: int = 30) -> Any:
+async def issue(
+    server: TestServer, user: str, name: str = "laptop", days: int = 30, computer: str = "laptop"
+) -> Any:
     async with ClientSession(headers=basic(user)) as session:
-        response = await session.post(server.make_url("/tokens"), json={"name": name, "days": days})
+        response = await session.post(
+            server.make_url("/tokens"), json={"computer": computer, "name": name, "days": days}
+        )
         assert response.status == 201, await response.text()
         return await response.json()
 
 
-async def mcp_status(server: TestServer, token: str) -> int:
+async def mcp_status(server: TestServer, token: str, query: str = "") -> int:
     """The status of a bare MCP request with this token."""
     async with ClientSession(headers=bearer(token)) as session:
         response = await session.post(
-            server.make_url("/mcp"),
+            server.make_url("/mcp" + query),
             json={"jsonrpc": "2.0", "id": 1, "method": "ping"},
             headers={"Accept": "application/json, text/event-stream"},
         )
@@ -62,9 +64,10 @@ async def test_an_agent_token_works_as_its_owner_until_revoked(backlog: Backlog)
         issued = await issue(server, "alice")
         token = issued.pop("token")
         assert issued["name"] == "laptop" and issued["state"] == "active"
+        assert issued["computer"] == "laptop"
         async with agent(server, token) as client:
             identity = await call(client, "whoami")
-            assert identity["principal"].startswith("alice@")
+            assert identity["principal"] == "alice@laptop"
             assert identity["auth_type"] == "agent"
         async with ClientSession(headers=basic("alice")) as session:
             listed = await (await session.get(server.make_url("/tokens"))).json()
@@ -88,13 +91,21 @@ async def test_an_agent_token_cannot_manage_tokens(backlog: Backlog) -> None:
         token = (await issue(server, "alice"))["token"]
         async with ClientSession(headers=bearer(token)) as session:
             assert (await session.get(server.make_url("/tokens"))).status == 403
-            response = await session.post(server.make_url("/tokens"), json={"name": "x", "days": 1})
+            response = await session.post(
+                server.make_url("/tokens"), json={"computer": "x", "name": "x", "days": 1}
+            )
             assert response.status == 403
             assert (await session.delete(server.make_url("/tokens/any"))).status == 403
         async with ClientSession() as session:
             assert (await session.get(server.make_url("/tokens"))).status == 401
         async with ClientSession(headers=basic("alice")) as session:
-            for body in ({"name": "", "days": 1}, {"name": "x", "days": 0}, {"days": 1}):
+            for body in (
+                {"computer": "x", "name": "", "days": 1},
+                {"computer": "x", "name": "x", "days": 0},
+                {"computer": "x", "days": 1},
+                {"name": "x", "days": 1},
+                {"computer": "two words", "name": "x", "days": 1},
+            ):
                 response = await session.post(server.make_url("/tokens"), json=body)
                 assert response.status == 400, body
 
@@ -126,3 +137,20 @@ async def test_tokens_survive_a_restart(backlog: Backlog, db_setting: str) -> No
 async def test_no_token_routes_without_authentication(backlog: Backlog) -> None:
     async with TestServer(httpd.application(backlog)) as server, ClientSession() as session:
         assert (await session.get(server.make_url("/tokens"))).status == 404
+
+
+async def test_an_agent_token_acts_as_its_computer(backlog: Backlog, external: External) -> None:
+    async with TestServer(httpd.application(backlog, basic=ACCOUNTS)) as server:
+        issued = await issue(server, "alice", computer="laptop")
+        token = issued["token"]
+        # The computer of the token applies; the same name or an empty one is accepted.
+        for query in ("", "?computer=", "?computer=laptop"):
+            async with agent(server, token, query) as client:
+                assert (await call(client, "whoami"))["principal"] == "alice@laptop"
+        # Another computer is refused.
+        assert await mcp_status(server, token, "?computer=desktop") == 403
+        # The stored row decides: a token whose row names another computer is refused.
+        external.execute(
+            "UPDATE agent_tokens SET computer = ? WHERE jti = ?", ["desktop", issued["jti"]]
+        )
+        assert await mcp_status(server, token) == 401

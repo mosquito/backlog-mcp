@@ -150,7 +150,8 @@ tokenButton.onclick = async () => {
   error.hidden = true;
   tokenButton.disabled = true;
   try {
-    const issued = await issueToken(tokenHeader(endpoint.value), computer.value.trim(), tokenDays.value);
+    const name = computer.value.trim();
+    const issued = await issueToken(tokenHeader(endpoint.value), name, name, tokenDays.value);
     method.value = "bearer";
     authenticationFields();
     secret.value = issued.token;
