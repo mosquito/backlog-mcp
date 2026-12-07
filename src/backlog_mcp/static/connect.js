@@ -1,5 +1,6 @@
 import { agentConfig } from "./agent-config.js";
-import { loadCredentials } from "./credentials.js";
+import { authorization, loadCredentials } from "./credentials.js";
+import { MCP } from "./mcp.js";
 import { TOKEN_DAYS, daysLabel, issueToken, tokenHeader } from "./agent-tokens.js";
 import { el, button, link } from "./dom.js";
 
@@ -144,8 +145,16 @@ tokenDays.replaceChildren(
   ...TOKEN_DAYS.map((days) => el("option", { value: String(days) }, daysLabel(days))),
 );
 tokenDays.value = "90";
-// An agent token cannot issue tokens, so only a person's credentials show the button.
-tokenIssue.hidden = !credentials || credentials.method !== "basic";
+// An agent token cannot issue tokens. A person signed in with Basic or with an external JWT can,
+// so the server tells which kind the stored credentials are.
+tokenIssue.hidden = true;
+if (credentials)
+  new MCP(new URL(endpoint.value).pathname, authorization(credentials))
+    .call("whoami")
+    .then((identity) => {
+      tokenIssue.hidden = identity.auth_type === "agent";
+    })
+    .catch(() => {});
 tokenButton.onclick = async () => {
   error.hidden = true;
   tokenButton.disabled = true;
