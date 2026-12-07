@@ -329,6 +329,21 @@ class Backlog:
         log.info("registered project %s at %s on %s", created.slug, path, self.computer)
         return created
 
+    async def existing(
+        self, connection: Connection, reference: str | None, root: Path | str | None
+    ) -> Project | None:
+        """The project that `save` with these arguments updates, or None when it creates one.
+
+        This writes nothing.
+        """
+        if reference:
+            return await self.lookup(reference)
+        if root is not None or self.remote:
+            return None
+        return await project_by_root(
+            connection, self.actor, self.absolute(self.cwd), computer=self.computer
+        )
+
     async def save(
         self,
         connection: Connection,
@@ -560,21 +575,12 @@ async def move_project(connection: Connection, actor: Actor, project_id: int, ow
     membership.
     Other members, roots, tasks, notes, comments and links stay.
     """
-    await require(connection, actor, project_id, role="owner")
-    kind = await QUERIES.principal_kind(connection, identity=owner)
-    if kind == "group":
-        await require_group(connection, actor, owner, role="owner")
-    elif kind is None:
-        raise LookupError(f"no user or group {owner!r}")
+    kind = await check_move(connection, actor, project_id, owner)
     row = await QUERIES.project(connection, project_id=project_id, principal=actor.principal)
     assert row is not None, "the actor has access to the project"
     if row["owner"] == owner:
         return
     taken = f"{owner!r} already has a project {row['slug']!r}"
-    if row["slug"] in {
-        item["slug"] async for item in QUERIES.owned_slugs(connection, principal=owner)
-    }:
-        raise ValueError(taken)
     try:
         await QUERIES.move_project(connection, project_id=project_id, owner=owner, now=time.time())
     except IntegrityError as error:
@@ -588,12 +594,39 @@ async def move_project(connection: Connection, actor: Actor, project_id: int, ow
         await QUERIES.save_member(connection, project_id=project_id, principal=owner, role="owner")
 
 
+async def check_move(connection: Connection, actor: Actor, project_id: int, owner: str) -> str:
+    """Raise when `move_project` would refuse; return the kind of the new owner.
+
+    This writes nothing.
+    """
+    await require(connection, actor, project_id, role="owner")
+    kind = await QUERIES.principal_kind(connection, identity=owner)
+    if kind == "group":
+        await require_group(connection, actor, owner, role="owner")
+    elif kind is None:
+        raise LookupError(f"no user or group {owner!r}")
+    row = await QUERIES.project(connection, project_id=project_id, principal=actor.principal)
+    assert row is not None, "the actor has access to the project"
+    if row["owner"] != owner and row["slug"] in {
+        item["slug"] async for item in QUERIES.owned_slugs(connection, principal=owner)
+    }:
+        raise ValueError(f"{owner!r} already has a project {row['slug']!r}")
+    return str(kind)
+
+
 async def delete_group(connection: Connection, actor: Actor, group: str) -> None:
     """Delete a group. Only its owner can do it, as its single member.
 
     A group that owns projects stays; the error names the projects to move out first.
     The accesses of the group to other projects go with it.
     """
+    await check_group_deletion(connection, actor, group)
+    await QUERIES.delete_principal_members(connection, principal=group)
+    await QUERIES.delete_group(connection, identity=group)
+
+
+async def check_group_deletion(connection: Connection, actor: Actor, group: str) -> None:
+    """Raise when `delete_group` would refuse. This writes nothing."""
     await require_group(connection, actor, group, role="owner")
     members = [row async for row in QUERIES.group_members(connection, group_identity=group)]
     if len(members) > 1:
@@ -604,8 +637,6 @@ async def delete_group(connection: Connection, actor: Actor, group: str) -> None
     if owned:
         names = ", ".join(project_name(group, slug) for slug in sorted(owned))
         raise ValueError(f"group {group!r} owns projects; move them out first: {names}")
-    await QUERIES.delete_principal_members(connection, principal=group)
-    await QUERIES.delete_group(connection, identity=group)
 
 
 async def keep_an_owner(connection: Connection, group: str) -> None:

@@ -1,14 +1,15 @@
 """Authenticated identities isolate storage, search, sessions and notifications."""
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from typing import Any
 
 import pytest
 from aiohttp import ClientSession, encode_basic_auth
 from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
-from aiohttp_tiny_mcp import Client
+from aiohttp_tiny_mcp import Client, elicit_accept
+from aiohttp_tiny_mcp.client.base import Elicitor
 from aiohttp_tiny_mcp.testing import pick
 from test_events import call, collect
 
@@ -26,16 +27,22 @@ async def account(
     password: str = "password",
     adapter: str = "2026-07-28",
     project: str | None = None,
+    on_ask: Elicitor | None = None,
 ) -> AsyncIterator[Client]:
     url = server.make_url("/mcp?computer=here")
     if project is not None:
         url = url.update_query(project=project)
     async with (
         ClientSession(headers={"Authorization": encode_basic_auth(username, password)}) as session,
-        Client(str(url), pick(adapter), session=session) as client,
+        Client(str(url), pick(adapter), session=session, on_ask=on_ask) as client,
     ):
         await client.initialize()
         yield client
+
+
+async def yes(request: Any) -> Mapping[str, Any]:
+    """Answer yes to every question of the server."""
+    return elicit_accept({"ok": True})
 
 
 @pytest.mark.parametrize(
