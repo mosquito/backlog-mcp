@@ -219,6 +219,7 @@ async def test_candidates_are_collected_on_a_worker_thread(
         MIGRATIONS / "0004-memory-visibility.sql",
         MIGRATIONS / "0005-trigram-search.sql",
         MIGRATIONS / "0006-groups.sql",
+        MIGRATIONS / "0007-agent-tokens.sql",
     }
 
 

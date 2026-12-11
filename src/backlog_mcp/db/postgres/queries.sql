@@ -608,3 +608,26 @@ ORDER BY full_name;
 
 -- name: demote_owner_members(project_id)!
 UPDATE project_members SET role = 'editor' WHERE project_id = :project_id AND role = 'owner';
+
+-- name: agent_signing_key()$
+SELECT private_key FROM agent_signing_key WHERE id = 1;
+
+-- name: save_agent_signing_key(private_key, now)!
+INSERT INTO agent_signing_key(id, private_key, created_at) VALUES (1, :private_key, :now)
+ON CONFLICT(id) DO NOTHING;
+
+-- name: add_agent_token(jti, principal, computer, name, now, expires_at)!
+INSERT INTO agent_tokens(jti, principal, computer, name, created_at, expires_at)
+VALUES (:jti, :principal, :computer, :name, :now, :expires_at);
+
+-- name: agent_token(jti)^
+SELECT jti, principal, computer, name, created_at, expires_at, revoked_at FROM agent_tokens
+WHERE jti = :jti;
+
+-- name: agent_tokens(principal)
+SELECT jti, computer, name, created_at, expires_at, revoked_at FROM agent_tokens
+WHERE principal = :principal ORDER BY created_at DESC, jti;
+
+-- name: revoke_agent_token(jti, principal, now)!
+UPDATE agent_tokens SET revoked_at = :now
+WHERE jti = :jti AND principal = :principal AND revoked_at IS NULL;

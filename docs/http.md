@@ -102,15 +102,53 @@ Both JWT policies apply these rules:
   checked.
 
 The issuer and the audience require a pre-shared key or a public key; otherwise the server does
-not start. The server verifies tokens that another system issued. It does not issue or refresh
-tokens.
+not start. These two policies verify tokens that another system issued; the server issues its
+own tokens only for agents, see the next section.
+
+### Agent tokens
+
+When any authentication is configured, a person can issue tokens for their agents. An agent
+token is a JWT that the server signs with its own Ed25519 key, issuer `backlog-mcp/agent`. It
+acts as the person who issued it, with all their access, and `whoami` reports the
+authentication type `agent`.
+
+Each token is for one computer. The token carries it in the `computer` claim, and the server
+keeps it with the record of the token; the record decides. A request with the token works as
+that computer, without `?computer=`. A request with `?computer=` for another computer gets
+HTTP 403.
+
+Because of agent tokens, a server with only Basic accounts also
+offers `Bearer` in its `WWW-Authenticate` challenge.
+
+The server creates the signing key on first use and keeps it in the database, so tokens stay
+valid after a restart and every server on one PostgreSQL database accepts them. The key is not
+part of `backlog mcp db dump`: after a restore into another database, earlier agent tokens stop
+working.
+
+Tokens are managed over HTTP at `/tokens`, outside MCP. These requests use the same
+credentials as the endpoint, and a request with an agent token gets HTTP 403, so an agent cannot
+make or revoke tokens:
+
+| Request | Result |
+| --- | --- |
+| `POST /tokens` with `{"computer": "laptop", "name": "laptop", "days": 30}` | The token, once, with its record |
+| `GET /tokens` | Your tokens: `jti`, computer, name, times and state (`active`, `expired`, `revoked`) |
+| `DELETE /tokens/<jti>` | Revokes your token |
+
+A token lives from 1 to 3650 days. The server keeps only the record of a token, never the token
+itself. A revoked, expired or unknown token gets HTTP 401 on the next request.
+
+```bash
+curl -u alice:secret -H 'Content-Type: application/json' \
+    -d '{"computer": "laptop", "name": "laptop", "days": 30}' https://backlog.example/tokens
+```
 
 ### How clients send credentials
 
 | Policy | Header | Query parameter on the endpoint URL |
 | --- | --- | --- |
 | Basic | `Authorization: Basic <base64 of user:password>` | `auth=<base64 of user:password>` |
-| JWT | `Authorization: Bearer <JWT>` | `token=<JWT>` |
+| JWT, agent token | `Authorization: Bearer <JWT>` | `token=<JWT>` |
 
 Use the query parameter only for a client that cannot send an `Authorization` header. When a
 request has an `Authorization` header, the server ignores the query credentials. URLs can appear

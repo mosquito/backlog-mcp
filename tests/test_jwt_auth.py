@@ -162,9 +162,11 @@ async def test_authentication_protects_mcp_routes_and_methods(
         for headers in ({}, {"Authorization": "Bearer invalid"}, {"Authorization": "Basic abc"}):
             async with client.request(method, path, headers=headers) as response:
                 assert response.status == 401
+                # A Basic-only server also takes agent tokens, so it offers Bearer too.
                 assert response.headers["WWW-Authenticate"] == (
-                    f'{credentials.scheme} realm="backlog-mcp"'
-                    + (', charset="UTF-8"' if credentials.scheme == "Basic" else "")
+                    'Basic realm="backlog-mcp", charset="UTF-8", Bearer realm="backlog-mcp"'
+                    if credentials.scheme == "Basic"
+                    else 'Bearer realm="backlog-mcp"'
                 )
 
 

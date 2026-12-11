@@ -111,6 +111,11 @@ header {
 #principal {
   font-size: 12px;
   color: var(--muted);
+  text-decoration: none;
+}
+#principal:hover {
+  color: var(--text);
+  text-decoration: underline;
 }
 main {
   max-width: 1600px;
@@ -1968,3 +1973,6 @@ main {
 @media (max-width: 600px) {
   .binding-row > button { grid-column: 1 / -1; justify-self: start; }
 }
+.token-row strong { overflow-wrap: anywhere; }
+.token-value { width: 100%; font-family: monospace; font-size: 12px; overflow-wrap: anywhere; resize: none; }
+.token-expired, .token-revoked { opacity: 0.7; }

@@ -28,6 +28,7 @@ import { statisticsPage } from "./statistics.js";
 import { assignmentControl, assignmentsPage } from "./assignments.js";
 import { projectSettings } from "./project-settings.js";
 import { groupsPage } from "./groups.js";
+import { tokensPage } from "./tokens.js";
 
 const content = document.querySelector("#content");
 const endpoint = document.documentElement.dataset.endpoint;
@@ -59,6 +60,10 @@ const actions = {
   markdown,
   get principal() {
     return identity?.principal;
+  },
+  /** The Authorization header of the active connection, for requests outside MCP. */
+  get authorization() {
+    return client?.authorization || "";
   },
 };
 function navigate(href) {
@@ -235,6 +240,8 @@ async function render() {
       page = await statisticsPage(target, actions);
     } else if (target.kind === "assigned") {
       page = await assignmentsPage(target, actions);
+    } else if (target.kind === "tokens") {
+      page = await tokensPage(target, actions);
     } else if (target.kind === "groups") {
       page = await groupsPage(target, actions);
     } else if (target.kind === "settings") {

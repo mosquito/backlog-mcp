@@ -36,6 +36,7 @@ UNNUMBERED = frozenset(
     {
         "principals",
         "group_members",
+        "agent_tokens",
         "project_members",
         "project_roots",
         "task_links",

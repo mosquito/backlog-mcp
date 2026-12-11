@@ -56,7 +56,10 @@ async def test_authentication_protects_mcp(backlog: Backlog, authorization: str 
         client.get(ENDPOINT_PATH, headers=headers) as response,
     ):
         assert response.status == 401
-        assert response.headers["WWW-Authenticate"] == 'Basic realm="backlog-mcp", charset="UTF-8"'
+        # Agent tokens add a Bearer challenge to every server with authentication.
+        assert response.headers["WWW-Authenticate"] == (
+            'Basic realm="backlog-mcp", charset="UTF-8", Bearer realm="backlog-mcp"'
+        )
 
 
 @pytest.mark.parametrize("adapter", AdapterSet.default().versions)
