@@ -91,6 +91,7 @@ async def test_catalogue(client: BaseClient) -> None:
         "memory_delete",
         "search",
         "stats",
+        "code_mode",
     }
     assert "title" in tools["task_add"].input_schema["required"]
     assert "backlog" not in tools["task_add"].input_schema["properties"]

@@ -22,6 +22,7 @@ from aiohttp_tiny_mcp import (
     Registry,
     elicit,
 )
+from aiohttp_tiny_mcp.monty import CodeMode
 from aiohttp_tiny_mcp.protocol.models import CompleteParams, TextResourceContents
 from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
 from pydantic import BaseModel, Field, field_serializer
@@ -120,6 +121,9 @@ Search other projects by topic only when needed; do not load unrelated memory.
 Read backlog://guide for the topic index. Use resources/read, or mcp_resources_read(uri=...)
 when connected with resources=tool. Discover resource addresses with resources/list and
 resources/templates/list, or mcp_resources_list in tool mode.
+When the code_mode tool is listed, use it to combine several calls or to return only part of
+a large result; read code-mode://guide first. A tool that asks the user to confirm cannot ask
+inside a program; call that tool directly.
 """.strip()
 
 #: The backlog the handlers work on. A context variable, so tests can run several at once.
@@ -151,6 +155,8 @@ registry.provide(Backlog, active)
 registry.provide(Connection, active_connection)
 registry.provide(Transaction, active_transaction)
 registry.extension(embeddings.extension)
+#: One `code_mode` call runs a Python program that combines the operations of its caller.
+registry.extension(CodeMode())
 
 #: The extension that carries the change notifications; see `changed`.
 EVENTS = "backlog-mcp/events"
@@ -193,6 +199,8 @@ def persistent_registry(
     configured.completer = registry.completer
     configured.providers = registry.providers
     configured.extensions = registry.extensions
+    # The workers of Code Mode belong to the runtime that the extension attached.
+    configured.code_mode = registry.code_mode
     return configured, storage
 
 

@@ -198,8 +198,12 @@ async def backlog(
 @pytest.fixture(params=AdapterSet.default().versions)
 async def client(backlog: Backlog, request: pytest.FixtureRequest) -> AsyncIterator[BaseClient]:
     """Exercise the application through each supported MCP protocol revision."""
-    async with connect(registry, adapter=request.param) as connected:
-        yield connected
+    try:
+        async with connect(registry, adapter=request.param) as connected:
+            yield connected
+    finally:
+        # Stop the Code Mode workers that belong to the event loop of this test.
+        await registry.aclose()
 
 
 # Authentication fixtures share generated key material across the test session.

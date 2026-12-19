@@ -189,6 +189,12 @@ https://backlog.example/mcp?computer=laptop&project=app
 For a client that cannot read MCP resources natively, add `resources=tool`. The server then gives
 the tools `mcp_resources_list` and `mcp_resources_read` instead of native resource access.
 
+The server also gives the tool `code_mode`. One call runs a Python program in a sandbox, and
+the program combines the tools, resources and prompts that the caller can use. The program
+gets no new permissions. Add `tools=native` to hide `code_mode`, or `tools=code` to list only
+`code_mode`; the program can still call the other tools. The guide is the resource
+`code-mode://guide`.
+
 ## Connect an agent
 
 The configuration of each MCP client is different. The server generates it for you:
