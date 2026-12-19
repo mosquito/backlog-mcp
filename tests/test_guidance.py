@@ -78,6 +78,8 @@ async def test_tool_descriptions_have_one_entry_point(client: BaseClient) -> Non
         return []
 
     tools = {tool.name: tool for tool in await client.list_tools()}
+    # aiohttp-tiny-mcp supplies `code_mode`, and its description names the guide of that tool.
+    assert "code-mode://guide" in tools.pop("code_mode").description
     for name, tool in tools.items():
         assert "backlog://guide/" in tool.description, name
         assert "guide(" not in tool.description, name

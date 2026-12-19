@@ -274,6 +274,8 @@ def application(
     mcp.add_routes(endpoint.routes("", metadata=False))
     app = web.Application()
     app[STORAGE] = storage
+    # The routes are installed by hand, so the endpoint does not stop the registry itself.
+    app.on_shutdown.append(endpoint.closing)
     app.add_routes(endpoint.metadata_routes())
     app.add_subapp(ENDPOINT_PATH, mcp)
     if policies:

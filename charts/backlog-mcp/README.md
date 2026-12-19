@@ -47,8 +47,8 @@ helm upgrade --install backlog-mcp oci://ghcr.io/mosquito/charts/backlog-mcp \
 
 ## Install
 
-Create the Basic-auth Secret outside Helm. Its value must use backlog-mcp's shell-quoted account
-list format. Do not put credentials in `values.yaml`, `--set`, or a Git-tracked values file. Set
+Create the Basic-auth Secret outside Helm. Its value is one account, such as `alice:secret`, or a
+list literal of accounts, such as `["alice:secret", "bob:another-secret"]`. Do not put credentials in `values.yaml`, `--set`, or a Git-tracked values file. Set
 `BACKLOG_MCP_IMAGE_DIGEST` to the manifest digest of the image you publish or import.
 
 ```sh

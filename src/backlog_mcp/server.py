@@ -20,8 +20,10 @@ from aiohttp_tiny_mcp import (
     Icons,
     NeedInput,
     Registry,
+    Text,
     elicit,
 )
+from aiohttp_tiny_mcp.monty import CodeMode
 from aiohttp_tiny_mcp.protocol.models import CompleteParams, TextResourceContents
 from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
 from pydantic import BaseModel, Field, field_serializer
@@ -120,6 +122,9 @@ Search other projects by topic only when needed; do not load unrelated memory.
 Read backlog://guide for the topic index. Use resources/read, or mcp_resources_read(uri=...)
 when connected with resources=tool. Discover resource addresses with resources/list and
 resources/templates/list, or mcp_resources_list in tool mode.
+When the code_mode tool is listed, use it to combine several calls or to return only part of
+a large result; read code-mode://guide first. A tool that asks the user to confirm cannot ask
+inside a program; call that tool directly.
 """.strip()
 
 #: The backlog the handlers work on. A context variable, so tests can run several at once.
@@ -151,6 +156,8 @@ registry.provide(Backlog, active)
 registry.provide(Connection, active_connection)
 registry.provide(Transaction, active_transaction)
 registry.extension(embeddings.extension)
+#: One `code_mode` call runs a Python program that combines the operations of its caller.
+registry.extension(CodeMode())
 
 #: The extension that carries the change notifications; see `changed`.
 EVENTS = "backlog-mcp/events"
@@ -193,6 +200,8 @@ def persistent_registry(
     configured.completer = registry.completer
     configured.providers = registry.providers
     configured.extensions = registry.extensions
+    # The workers of Code Mode belong to the runtime that the extension attached.
+    configured.code_mode = registry.code_mode
     return configured, storage
 
 
@@ -837,7 +846,7 @@ class SaveProject(BaseModel):
         default=None, description="Directory to register. Defaults to the working directory."
     )
     name: str | None = None
-    description: str | None = None
+    description: Text | None = None
     preferred_language: str | None = Field(
         default=None,
         description=(
@@ -876,7 +885,7 @@ class DeleteProject(BaseModel):
 
 class AddTask(BaseModel):
     title: str = Field(description="Clear title stating what outcome is to be achieved.")
-    body: str = Field(
+    body: Text = Field(
         default="",
         description=(
             "Reason, constraints and acceptance criteria. Express dependencies, parents "
@@ -979,7 +988,7 @@ class LinkTask(UnlinkTask):
 
 class AddComment(BaseModel):
     task_id: int
-    body: str = Field(
+    body: Text = Field(
         min_length=1, description="New Markdown comment. Does not change the task description."
     )
 
@@ -991,7 +1000,7 @@ class ListComments(BaseModel):
 class UpdateTask(BaseModel):
     id: int = Field(description="Task id to update.")
     title: str | None = Field(default=None, description="Updated task title.")
-    body: str | None = Field(
+    body: Text | None = Field(
         default=None,
         description=(
             "Replaces the agreed task definition; an empty string clears it. "
@@ -1039,7 +1048,7 @@ class SaveNote(BaseModel):
         default=None,
         description="Title for one lasting fact, preference, or convention. Optional with `id`.",
     )
-    body: str | None = Field(
+    body: Text | None = Field(
         default=None,
         max_length=NOTE_LIMIT,
         description=(
@@ -1071,7 +1080,7 @@ class SaveNote(BaseModel):
 class AppendNote(BaseModel):
     model_config = {"title": "AppendMemory"}
 
-    text: str = Field(
+    text: Text = Field(
         max_length=NOTE_LIMIT,
         description=(
             "One related fact, preference, or constraint from the user. "

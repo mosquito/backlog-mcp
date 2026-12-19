@@ -189,6 +189,12 @@ https://backlog.example/mcp?computer=laptop&project=app
 For a client that cannot read MCP resources natively, add `resources=tool`. The server then gives
 the tools `mcp_resources_list` and `mcp_resources_read` instead of native resource access.
 
+The server also gives the tool `code_mode`. One call runs a Python program in a sandbox, and
+the program combines the tools, resources and prompts that the caller can use. The program
+gets no new permissions. Add `tools=native` to hide `code_mode`, or `tools=code` to list only
+`code_mode`; the program can still call the other tools. The guide is the resource
+`code-mode://guide`.
+
 ## Connect an agent
 
 The configuration of each MCP client is different. The server generates it for you:
@@ -254,11 +260,12 @@ The environment variables use the prefix `BACKLOG_MCP_` and the table path:
 | `--auth-jwt-issuer` | `[mcp.auth.jwt] issuer` | `BACKLOG_MCP_AUTH_JWT_ISSUER` |
 | `--auth-jwt-audience` | `[mcp.auth.jwt] audience` | `BACKLOG_MCP_AUTH_JWT_AUDIENCE` |
 
-Two variables take a list. `BACKLOG_MCP_AUTH_BASIC` takes a shell-quoted list of accounts.
-`BACKLOG_MCP_HTTP_ALLOWED_ORIGIN` takes a quoted list literal:
+Two variables take a list: `BACKLOG_MCP_AUTH_BASIC` and `BACKLOG_MCP_HTTP_ALLOWED_ORIGIN`. Write
+several values as a quoted list literal. A value that is not a list literal is one value, so
+`BACKLOG_MCP_AUTH_BASIC='alice:secret'` is one account:
 
 ```bash
-export BACKLOG_MCP_AUTH_BASIC="alice:secret 'bob:password with spaces'"
+export BACKLOG_MCP_AUTH_BASIC='["alice:secret", "bob:password with spaces"]'
 export BACKLOG_MCP_HTTP_ALLOWED_ORIGIN='["https://backlog.example", "https://backlog-admin.example"]'
 ```
 

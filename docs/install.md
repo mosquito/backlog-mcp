@@ -151,7 +151,8 @@ Open `http://127.0.0.1:3009/` for the browser interface. The MCP endpoint is
 
 Configure the server with the `BACKLOG_MCP_*` variables; see
 [Configuration file and environment](http.md#configuration-file-and-environment).
-`BACKLOG_MCP_AUTH_BASIC` takes several accounts separated by spaces. The port is published on
+`BACKLOG_MCP_AUTH_BASIC` takes several accounts as a list literal, such as
+`'["alice:secret", "bob:another-secret"]'`. The port is published on
 `127.0.0.1` only. Put a reverse proxy with TLS in front of the container before you publish it
 on other addresses, and give the public origin with `BACKLOG_MCP_HTTP_ALLOWED_ORIGIN`; see
 [Reverse proxy and browser origins](http.md#reverse-proxy-and-browser-origins).
@@ -189,7 +190,7 @@ create a Secret with the Basic accounts first.
 ```bash
 kubectl create namespace backlog
 kubectl -n backlog create secret generic backlog-mcp-auth \
-  --from-literal=BACKLOG_MCP_AUTH_BASIC='alice:secret bob:another-secret'
+  --from-literal=BACKLOG_MCP_AUTH_BASIC='["alice:secret", "bob:another-secret"]'
 
 helm upgrade --install backlog-mcp oci://ghcr.io/mosquito/charts/backlog-mcp \
   --version 0.35.0 \
