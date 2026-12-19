@@ -260,11 +260,12 @@ The environment variables use the prefix `BACKLOG_MCP_` and the table path:
 | `--auth-jwt-issuer` | `[mcp.auth.jwt] issuer` | `BACKLOG_MCP_AUTH_JWT_ISSUER` |
 | `--auth-jwt-audience` | `[mcp.auth.jwt] audience` | `BACKLOG_MCP_AUTH_JWT_AUDIENCE` |
 
-Two variables take a list. `BACKLOG_MCP_AUTH_BASIC` takes a shell-quoted list of accounts.
-`BACKLOG_MCP_HTTP_ALLOWED_ORIGIN` takes a quoted list literal:
+Two variables take a list: `BACKLOG_MCP_AUTH_BASIC` and `BACKLOG_MCP_HTTP_ALLOWED_ORIGIN`. Write
+several values as a quoted list literal. A value that is not a list literal is one value, so
+`BACKLOG_MCP_AUTH_BASIC='alice:secret'` is one account:
 
 ```bash
-export BACKLOG_MCP_AUTH_BASIC="alice:secret 'bob:password with spaces'"
+export BACKLOG_MCP_AUTH_BASIC='["alice:secret", "bob:password with spaces"]'
 export BACKLOG_MCP_HTTP_ALLOWED_ORIGIN='["https://backlog.example", "https://backlog-admin.example"]'
 ```
 

@@ -11,7 +11,6 @@ import json
 import logging
 import os
 import re
-import shlex
 import subprocess
 import sys
 import tempfile
@@ -161,8 +160,8 @@ def account_value(value: str) -> str:
 
 
 def account_values(value: str | Sequence[str]) -> list[str]:
-    """Read a shell-quoted environment string or an account sequence."""
-    return shlex.split(value) if isinstance(value, str) else list(value)
+    """Give the accounts as a list. One string is one account, not a list to split."""
+    return [value] if isinstance(value, str) else list(value)
 
 
 def secret_accounts(value: str | Sequence[str], cost: int = BCRYPT_COST) -> list[str]:
@@ -171,7 +170,7 @@ def secret_accounts(value: str | Sequence[str], cost: int = BCRYPT_COST) -> list
 
 
 class BasicAccountsAction(argparse.Action):
-    """Extend nargs values, including string defaults supplied by the environment."""
+    """Extend nargs values, including the default that the environment supplies."""
 
     def __call__(
         self,

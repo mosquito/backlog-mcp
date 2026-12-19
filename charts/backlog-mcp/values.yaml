@@ -49,7 +49,7 @@ database:
   existingSecretKey: BACKLOG_MCP_DATABASE
 
 # This Secret is created outside the chart. It must contain the configured key,
-# whose value is a shell-quoted BACKLOG_MCP_AUTH_BASIC account list.
+# whose value is one account or a list literal of accounts for BACKLOG_MCP_AUTH_BASIC.
 auth:
   existingSecret: ""
   existingSecretKey: BACKLOG_MCP_AUTH_BASIC

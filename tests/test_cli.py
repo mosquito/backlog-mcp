@@ -3,7 +3,6 @@
 import asyncio
 import json
 import os
-import shlex
 import threading
 import tomllib
 from collections.abc import Iterator, Sequence
@@ -749,10 +748,15 @@ def test_basic_accounts_accept_multiple_values_and_config(
         parser.mcp.auth.basic, [("alice", "one"), ("bob", "two"), ("carol", "three")]
     )
     assert "alice:one" not in repr(parser.mcp.auth.basic)
-    monkeypatch.setenv("BACKLOG_MCP_AUTH_BASIC", "alice:one bob:two")
+    monkeypatch.setenv("BACKLOG_MCP_AUTH_BASIC", '["alice:one", "bob:two"]')
     parser = cli.CLI(auto_env_var_prefix="BACKLOG_MCP_")
     parser.parse_args(["mcp"])
     assert_hashed_accounts(parser.mcp.auth.basic, [("alice", "one"), ("bob", "two")])
+    # A value that is not a list literal is one account; a space belongs to the password.
+    monkeypatch.setenv("BACKLOG_MCP_AUTH_BASIC", "alice:one two")
+    parser = cli.CLI(auto_env_var_prefix="BACKLOG_MCP_")
+    parser.parse_args(["mcp"])
+    assert_hashed_accounts(parser.mcp.auth.basic, [("alice", "one two")])
 
 
 def test_basic_converter_hashes_in_a_worker_and_masks_results(
@@ -806,7 +810,7 @@ def test_generate_config_hashes_default_accounts_and_preserves_existing_hashes(
         source.write_text(f"[mcp.auth]\nbasic = {json.dumps(accounts)}\n")
         arguments.extend(["--config", str(source)])
     else:
-        monkeypatch.setenv("BACKLOG_MCP_AUTH_BASIC", shlex.join(accounts))
+        monkeypatch.setenv("BACKLOG_MCP_AUTH_BASIC", json.dumps(accounts))
     target = tmp_path / "generated.toml"
     with pytest.raises(SystemExit) as raised:
         run(*arguments, *command, "--generate-config", str(target))
