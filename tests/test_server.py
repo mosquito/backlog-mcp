@@ -94,6 +94,22 @@ async def test_catalogue(client: BaseClient) -> None:
         "code_mode",
     }
     assert "title" in tools["task_add"].input_schema["required"]
+    # A text area in the Console needs the multiline hint; a title stays one line.
+    multiline = {
+        (name, key)
+        for name, tool in tools.items()
+        for key, field in tool.input_schema["properties"].items()
+        if "x-multiline" in json.dumps(field)
+    }
+    assert multiline == {
+        ("task_add", "body"),
+        ("task_update", "body"),
+        ("task_comment_add", "body"),
+        ("memory_save", "body"),
+        ("memory_append", "text"),
+        ("project_save", "description"),
+        ("code_mode", "code"),
+    }
     assert "backlog" not in tools["task_add"].input_schema["properties"]
     assert tools["project_board"].input_schema["required"] == ["project"]
     assert {prompt.name for prompt in await client.list_prompts()} == {

@@ -20,6 +20,7 @@ from aiohttp_tiny_mcp import (
     Icons,
     NeedInput,
     Registry,
+    Text,
     elicit,
 )
 from aiohttp_tiny_mcp.monty import CodeMode
@@ -845,7 +846,7 @@ class SaveProject(BaseModel):
         default=None, description="Directory to register. Defaults to the working directory."
     )
     name: str | None = None
-    description: str | None = None
+    description: Text | None = None
     preferred_language: str | None = Field(
         default=None,
         description=(
@@ -884,7 +885,7 @@ class DeleteProject(BaseModel):
 
 class AddTask(BaseModel):
     title: str = Field(description="Clear title stating what outcome is to be achieved.")
-    body: str = Field(
+    body: Text = Field(
         default="",
         description=(
             "Reason, constraints and acceptance criteria. Express dependencies, parents "
@@ -987,7 +988,7 @@ class LinkTask(UnlinkTask):
 
 class AddComment(BaseModel):
     task_id: int
-    body: str = Field(
+    body: Text = Field(
         min_length=1, description="New Markdown comment. Does not change the task description."
     )
 
@@ -999,7 +1000,7 @@ class ListComments(BaseModel):
 class UpdateTask(BaseModel):
     id: int = Field(description="Task id to update.")
     title: str | None = Field(default=None, description="Updated task title.")
-    body: str | None = Field(
+    body: Text | None = Field(
         default=None,
         description=(
             "Replaces the agreed task definition; an empty string clears it. "
@@ -1047,7 +1048,7 @@ class SaveNote(BaseModel):
         default=None,
         description="Title for one lasting fact, preference, or convention. Optional with `id`.",
     )
-    body: str | None = Field(
+    body: Text | None = Field(
         default=None,
         max_length=NOTE_LIMIT,
         description=(
@@ -1079,7 +1080,7 @@ class SaveNote(BaseModel):
 class AppendNote(BaseModel):
     model_config = {"title": "AppendMemory"}
 
-    text: str = Field(
+    text: Text = Field(
         max_length=NOTE_LIMIT,
         description=(
             "One related fact, preference, or constraint from the user. "
