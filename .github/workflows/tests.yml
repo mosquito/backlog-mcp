@@ -1,7 +1,9 @@
 name: tests
 
+# A pull request runs the tests once; a push runs them only on the default branch.
 on:
   push:
+    branches: [master]
   pull_request:
 
 # The log is read by people; the tools only colour a terminal unless told.
