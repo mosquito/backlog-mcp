@@ -241,6 +241,17 @@ async def test_an_exact_external_origin_can_be_allowed(
         assert (response.status != 403) is accepted
 
 
+async def test_console_offers_the_code_mode_selector(backlog: Backlog) -> None:
+    """The Add agent dialog of the console builds `tools=native` and `tools=code` from this."""
+    async with (
+        TestClient(TestServer(application(backlog))) as client,
+        client.get(CONSOLE_PATH) as response,
+    ):
+        page = await response.text()
+    assert response.status == 200, page[:200]
+    assert "Select native tools or Code Mode" in page
+
+
 async def test_console_can_be_disabled(backlog: Backlog) -> None:
     async with (
         TestClient(TestServer(application(backlog, console=False))) as client,

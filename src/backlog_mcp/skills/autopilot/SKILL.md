@@ -25,6 +25,10 @@ relevant project notes from `memory_list` and `memory_get`. Call `search` for ag
 the area of the epic. Read the epic with `task_get`: its body, every comment and its links.
 The `contains` links are the child tasks. Read each child with `task_get`.
 
+When the `code_mode` tool is listed, prefer it for these reads: one program reads the board, the
+memory entries, the epic and every child, and returns only the fields that you need. Read
+`code-mode://guide` first.
+
 ## 2. Ask everything before you start
 
 This is the only point where you ask. An epic from the `planning` skill has no open questions,

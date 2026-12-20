@@ -97,4 +97,7 @@ async def test_tool_descriptions_have_one_entry_point(client: BaseClient) -> Non
     }.items():
         assert tools[name].input_schema["title"] == title
     assert "Start here" in tools["project_board"].description
+    # The read tools that agents call in chains point at Code Mode.
+    for name in ("project_board", "task_list", "task_get", "memory_list", "memory_get", "search"):
+        assert "code_mode" in tools[name].description, name
     assert "memory_save" in tools["memory_append"].description

@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 import aiosqlite
 from aiohttp_tiny_mcp.storage.hub import Cursor, Event
 from aiohttp_tiny_mcp.storage.sessions import SessionRecord
+from aiohttp_tiny_mcp.storage.snapshots import Snapshot
 from aiohttp_tiny_mcp.storage.sqlite import SCHEMA, SqliteHub, SqliteSessionStore, SqliteStorage
 
 from backlog_mcp.db import Connection, Transaction
@@ -55,6 +56,21 @@ class ProtocolStorage(SqliteStorage):
 
 class ProtocolSessions(SqliteSessionStore):
     storage: ProtocolStorage
+
+    async def create_snapshot(self, key: str, record: Snapshot, ttl: int) -> bool:
+        await self.storage.open()
+        async with self.storage.transaction:
+            return await super().create_snapshot(key, record, ttl)
+
+    async def get_snapshot(self, key: str) -> Snapshot | None:
+        await self.storage.open()
+        async with self.storage.transaction.lock:
+            return await super().get_snapshot(key)
+
+    async def delete_snapshot(self, key: str) -> None:
+        await self.storage.open()
+        async with self.storage.transaction:
+            await super().delete_snapshot(key)
 
     async def create(self, session_id: str, data: Mapping[str, Any], *, ttl_seconds: int) -> bool:
         await self.storage.open()

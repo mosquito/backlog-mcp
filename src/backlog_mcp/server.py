@@ -23,7 +23,8 @@ from aiohttp_tiny_mcp import (
     Text,
     elicit,
 )
-from aiohttp_tiny_mcp.monty import CodeMode
+from aiohttp_tiny_mcp.monty import CodeMode, Limits
+from aiohttp_tiny_mcp.monty.runtime import Runtime
 from aiohttp_tiny_mcp.protocol.models import CompleteParams, TextResourceContents
 from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
 from pydantic import BaseModel, Field, field_serializer
@@ -122,9 +123,11 @@ Search other projects by topic only when needed; do not load unrelated memory.
 Read backlog://guide for the topic index. Use resources/read, or mcp_resources_read(uri=...)
 when connected with resources=tool. Discover resource addresses with resources/list and
 resources/templates/list, or mcp_resources_list in tool mode.
-When the code_mode tool is listed, use it to combine several calls or to return only part of
-a large result; read code-mode://guide first. A tool that asks the user to confirm cannot ask
-inside a program; call that tool directly.
+When the code_mode tool is listed, it is usually the right tool: prefer one code_mode program
+to a chain of separate calls. One program reads the board, the memory entries and the tasks of
+a step, or writes several tasks and their links, and returns only the fields that you need.
+Call a tool directly when one call is enough. Read code-mode://guide first. A tool inside a
+program can ask the user to confirm; the answer resumes the program.
 """.strip()
 
 #: The backlog the handlers work on. A context variable, so tests can run several at once.
@@ -156,8 +159,13 @@ registry.provide(Backlog, active)
 registry.provide(Connection, active_connection)
 registry.provide(Transaction, active_transaction)
 registry.extension(embeddings.extension)
+#: The default limits of one program. The library defaults are 30 seconds and 32 calls;
+#: a program that reads a board task by task needs more.
+CODE_MODE_TIMEOUT = 120.0
+CODE_MODE_MAX_CALLS = 1000
 #: One `code_mode` call runs a Python program that combines the operations of its caller.
-registry.extension(CodeMode())
+code_mode = CodeMode(timeout=CODE_MODE_TIMEOUT, max_calls=CODE_MODE_MAX_CALLS)
+registry.extension(code_mode)
 
 #: The extension that carries the change notifications; see `changed`.
 EVENTS = "backlog-mcp/events"
@@ -200,9 +208,25 @@ def persistent_registry(
     configured.completer = registry.completer
     configured.providers = registry.providers
     configured.extensions = registry.extensions
-    # The workers of Code Mode belong to the runtime that the extension attached.
-    configured.code_mode = registry.code_mode
+    # A suspended program waits in the session store, so each node can resume it.
+    attached = registry.code_mode
+    assert attached is not None, "the CodeMode extension is installed above"
+    limits = code_mode.limits
+    configured.code_mode = Runtime(
+        limits.max_processes, limits.timeout, attached.addresses, configured.request_state
+    )
     return configured, storage
+
+
+def limit_code_mode(*, timeout: float, max_calls: int) -> None:
+    """Set the time and call limits of each later program.
+
+    Call it before `persistent_registry`. Values of 0 or less raise `ValueError`.
+    """
+    changed = {**code_mode.limits.model_dump(), "timeout": float(timeout), "max_calls": max_calls}
+    code_mode.limits = Limits.model_validate(changed)
+    assert registry.code_mode is not None, "the CodeMode extension is installed above"
+    registry.code_mode.timeout = code_mode.limits.timeout
 
 
 def use(backlog: Backlog) -> None:
@@ -1210,7 +1234,9 @@ async def project_board(args: ReadBoard, backlog: Backlog, connection: Connectio
     Verify principal and roots, then call memory_list(project=<returned full_name>).
     Read relevant entries with memory_get and follow preferred_language.
     Read task_get before claiming; the board is not a reservation.
-    This read never creates a project or changes connection scope. See backlog://guide/workflow."""
+    This read never creates a project or changes connection scope.
+    When code_mode is listed, one program can read the board, the memory entries and the tasks.
+    See backlog://guide/workflow."""
     project = await backlog.lookup(args.project)
     shown = project_out(project, computer=backlog.computer, principal=backlog.principal)
     counts, ready, claimed = await board(connection, backlog.actor, project.id)
@@ -1427,7 +1453,8 @@ async def task_add(
 )
 async def task_list(args: ListTasks, backlog: Backlog, connection: Connection) -> Tasks | FullTasks:
     """List tasks with filters. To pick the next task, use project_board. Defaults to open tasks
-    ordered by priority. See backlog://guide/tasks."""
+    ordered by priority. To read or change many of them, prefer one code_mode program when that
+    tool is listed. See backlog://guide/tasks."""
     reach = await backlog.reach(
         args.project,
         all_projects=args.all_projects,
@@ -1481,6 +1508,7 @@ async def task_get(args: TaskId, backlog: Backlog, connection: Connection) -> Ta
     The body is only the description. Comments are chronological. Links use relation types
     relative to this task and include current target titles and statuses, without nested links.
     Links to tasks you cannot access are omitted.
+    To read several tasks, prefer one code_mode program when that tool is listed.
     Read backlog://guide/tasks for rules."""
     task = await read_task(connection, backlog.actor, args.id)
     if task is None:
@@ -1938,6 +1966,7 @@ async def memory_get(args: ReadNote, backlog: Backlog) -> NoteOut:
     """Read one memory entry by id or title. IDs work across accessible projects; titles resolve
     within the selected project first, then visible global entries. Personal entries take
     precedence within each scope. Read entries relevant to the current work.
+    To read several entries, prefer one code_mode program when that tool is listed.
     See backlog://guide/memory."""
     return note_out(await note_of(backlog, args.id, args.title, args.project))
 
@@ -1955,7 +1984,8 @@ async def memory_list(
     Includes your personal entries and entries shared with the selected project.
     Explicit global entries are also included and come first.
     Use shared only to filter visibility, not to select a project.
-    See backlog://guide/memory."""
+    To list and then read the relevant entries, prefer one code_mode program when that tool is
+    listed. See backlog://guide/memory."""
     reach = await backlog.reach(
         args.project,
         all_projects=args.all_projects,
@@ -2051,6 +2081,7 @@ async def search(
     Quoted expressions use full-text search, unquoted text uses vectors, mixed queries use both.
     Examples: `"refresh token"` matches a phrase; `"token"*` matches a prefix;
     `token reset` searches meaning. Pass a list in query for alternative formulations.
+    To search and then read the matches, prefer one code_mode program when that tool is listed.
     See backlog://guide/search for full syntax and filters."""
     return await embeddings.search(args, backlog, connection, transaction)
 
