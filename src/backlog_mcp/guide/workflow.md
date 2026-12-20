@@ -17,6 +17,10 @@
 5. Verify the outcome, update obsolete memory, close the task, and release
    through `task_claim(expected=<your claim>, assigned=null)`.
 
+When `code_mode` is listed, do steps 1 and 2 in one program: read the board, list the memory
+and read the relevant entries. Do the same for a step that reads or writes several tasks.
+Read `code-mode://guide` first.
+
 Follow preferred_language. A brief answer needs no task. Keep tracking in backlog,
 not files. On outages, report the failure, continue independent authorized work,
 and keep pending updates in the conversation. Never claim an unconfirmed write.

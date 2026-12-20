@@ -53,6 +53,9 @@ and meaning across languages; rephrase queries or adjust filters when needed.
 Never perform untracked work. Use `search` to find tasks related to the request. Check whether each relevant task still
 matches the code. Use `task_list` only when the user requests a complete board review or an
 inventory; apply filters and paginate through that scope. Use `stats` for counts.
+When the `code_mode` tool is listed, prefer one program for a review of many tasks: it lists
+them, reads the ones that need detail and returns only the fields that you need. Read
+`code-mode://guide` first.
 
 - Done in the code but open on the board: set `status="done"` with `task_update`.
 - No longer wanted: set `status="cancelled"`. Do not delete it; a cancelled task records the decision.

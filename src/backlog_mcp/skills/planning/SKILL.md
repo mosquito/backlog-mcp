@@ -86,6 +86,9 @@ Then link the tasks:
 Set a priority on every task. Use `high` for the work that unblocks the rest, `low` for work that
 can wait. A plan where every task is `high` says nothing about order.
 
+When the `code_mode` tool is listed, prefer it here: one program files the child tasks, links
+them and returns their ids. Read `code-mode://guide` first.
+
 ## 6. Plan each task when asked
 
 When the user asks for detailed plans, start one subagent for each task. Each subagent reads the
@@ -94,7 +97,8 @@ task. The plan is a proposal; the task body does not change.
 
 ## 7. Review the plan
 
-Read the epic and every child again with `task_get`. Look for contradictions, inaccurate facts,
+Read the epic and every child again with `task_get`; one `code_mode` program can read them
+all when that tool is listed. Look for contradictions, inaccurate facts,
 missing or false dependencies, and tasks that are already done or outdated. Write each finding as
 a comment. Check that no task leaves a question open; settle each one with the user as in
 section 3.

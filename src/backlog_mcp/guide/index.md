@@ -10,6 +10,8 @@ Read these URIs with `resources/read`, or `mcp_resources_read(uri=...)` in tool 
 Use `resources/list` and `resources/templates/list`, or `mcp_resources_list`, to find URIs.
 For HTTP clients without native resource access, add `resources=tool` to the MCP URL.
 
-Use `code_mode` to combine several calls in one Python program, or to return only part of a
-large result. Read `code-mode://guide` first. A tool inside a program can ask the user to
-confirm; the answer resumes the program.
+When `code_mode` is listed, it is usually the right tool. Prefer one `code_mode` program to a
+chain of separate calls: one program reads the board, the memory entries and the tasks of a
+step, or writes several tasks and their links, and returns only the fields that you need. Call
+a tool directly when one call is enough. Read `code-mode://guide` first. A tool inside a
+program can ask the user to confirm; the answer resumes the program.
