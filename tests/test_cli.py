@@ -17,7 +17,7 @@ from aiohttp.test_utils import TestServer
 from helpers import External
 from yarl import URL
 
-from backlog_mcp import cli, httpd, render
+from backlog_mcp import cli, httpd, render, server
 from backlog_mcp.auth import user_identity
 from backlog_mcp.backlog import Backlog
 from backlog_mcp.client import Connection
@@ -510,7 +510,7 @@ def test_generate_config_writes_the_global_options_and_reads_back(
     assert loaded["database"] == run.setting
     assert "state" not in loaded
     #: The subcommand was not parsed yet: its table holds commented-out defaults only.
-    assert loaded["mcp"] == {"http": {}, "auth": {"jwt": {}}}
+    assert loaded["mcp"] == {"http": {}, "auth": {"jwt": {}}, "code_mode": {}}
     assert "[mcp.http]" in text
     assert "# port = 3009" in text
     #: The flag writes the file and opens nothing.
@@ -532,7 +532,12 @@ def test_generate_config_on_the_server_command_sees_its_options(
         run("mcp", "--protocol", "http", "--http-port", "3010", "--generate-config", str(target))
     assert raised.value.code == 0
     loaded = tomllib.loads(target.read_text())
-    assert loaded["mcp"] == {"protocol": "http", "http": {"port": 3010}, "auth": {"jwt": {}}}
+    assert loaded["mcp"] == {
+        "protocol": "http",
+        "http": {"port": 3010},
+        "auth": {"jwt": {}},
+        "code_mode": {},
+    }
 
 
 @pytest.mark.parametrize(
@@ -560,6 +565,8 @@ def test_grouped_server_config_round_trip(
             f"--auth-jwt-pre-shared-key={secret}",
             "--auth-jwt-issuer=issuer",
             "--auth-jwt-audience=backlog",
+            "--code-mode-timeout=45",
+            "--code-mode-max-calls=64",
             "--generate-config",
             str(target),
         )
@@ -585,6 +592,7 @@ def test_grouped_server_config_round_trip(
                 "audience": "backlog",
             },
         },
+        "code_mode": {"timeout": 45.0, "max_calls": 64},
     }
     seen: dict[str, object] = {}
 
@@ -592,7 +600,11 @@ def test_grouped_server_config_round_trip(
         seen.update(kwargs)
 
     monkeypatch.setattr(cli.httpd, "serve", serve)
+    monkeypatch.setattr(server.code_mode, "limits", server.code_mode.limits)
+    monkeypatch.setattr(server.registry.code_mode, "timeout", server.code_mode.limits.timeout)
     assert cli.server_main(["--config", str(target)]) == 0
+    limits = server.code_mode.limits
+    assert (limits.timeout, limits.max_calls) == (45.0, 64)
     assert seen == {
         "address": "0.0.0.0",
         "port": 4321,
@@ -1385,3 +1397,11 @@ def test_computer_uses_config_environment_and_flag(
     monkeypatch.setenv("BACKLOG_MCP_COMPUTER", "environment-host")
     assert computer([target], []) == "environment-host"
     assert computer([target], ["--computer", "explicit-host"]) == "explicit-host"
+
+
+@pytest.mark.parametrize("option", ["--code-mode-timeout=0", "--code-mode-max-calls=-1"])
+def test_code_mode_limits_must_be_positive(option: str, capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as raised:
+        cli.server_main([option])
+    assert raised.value.code == 2
+    assert option.split("=")[0] in capsys.readouterr().err

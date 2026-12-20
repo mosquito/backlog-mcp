@@ -14,6 +14,13 @@ from test_tenants import account
 
 from backlog_mcp import httpd
 from backlog_mcp.backlog import Backlog
+from backlog_mcp.server import (
+    CODE_MODE_MAX_CALLS,
+    CODE_MODE_TIMEOUT,
+    code_mode,
+    limit_code_mode,
+    registry,
+)
 
 GUIDE = "code-mode://guide"
 
@@ -75,6 +82,31 @@ async def test_a_program_combines_tools(client: BaseClient) -> None:
     assert await run(client, COMBINE) == {"titles": ["First", "Second"], "open": 1, "total": 2}
     # The writes of the program persist for direct calls.
     assert (await call(client, "stats"))["total"] == 2
+
+
+async def test_a_program_makes_more_calls_than_the_library_default(client: BaseClient) -> None:
+    """The library stops a program after 32 calls; the default of this server is higher."""
+    program = "import tools\nseen = [await tools.whoami() for _ in range(40)]\nlen(seen)"
+    assert await run(client, program) == 40
+    budget = await run(client, "import sandbox\nsandbox.budget()")
+    assert (budget["max_calls"], budget["timeout"]) == (CODE_MODE_MAX_CALLS, CODE_MODE_TIMEOUT)
+
+
+async def test_the_limits_can_be_set(client: BaseClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    assert registry.code_mode is not None
+    monkeypatch.setattr(code_mode, "limits", code_mode.limits)
+    monkeypatch.setattr(registry.code_mode, "timeout", registry.code_mode.timeout)
+    limit_code_mode(timeout=5, max_calls=3)
+    assert registry.code_mode.timeout == 5.0
+    budget = await run(client, "import sandbox\nsandbox.budget()")
+    assert (budget["max_calls"], budget["timeout"]) == (3, 5.0)
+    program = "import tools\nseen = [await tools.whoami() for _ in range(4)]\nlen(seen)"
+    result = await client.call_tool("code_mode", {"code": program})
+    assert isinstance(result, CallToolResult) and result.is_error
+    for timeout, calls in ((0, 3), (5, 0), (float("inf"), 3)):
+        with pytest.raises(ValueError):
+            limit_code_mode(timeout=timeout, max_calls=calls)
+    assert code_mode.limits.max_calls == 3
 
 
 async def test_a_program_reads_resources(client: BaseClient) -> None:

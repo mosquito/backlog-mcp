@@ -89,6 +89,8 @@ from .render import (
     warn,
 )
 from .server import (
+    CODE_MODE_MAX_CALLS,
+    CODE_MODE_TIMEOUT,
     NOTE_CHANGED,
     PROJECT_CHANGED,
     TASK_CHANGED,
@@ -96,6 +98,7 @@ from .server import (
     Groups,
     Members,
     bound,
+    limit_code_mode,
     registry,
     use,
 )
@@ -456,6 +459,37 @@ class HTTPOptions(argclass.Group):
     )
 
 
+def positive_seconds(value: str | float) -> float:
+    """Read a number of seconds. Refuse 0, a negative number and a value that is not finite."""
+    seconds = float(value)
+    if not (0 < seconds < float("inf")):
+        raise ValueError(f"{value!r} is not a positive number of seconds")
+    return seconds
+
+
+def positive_count(value: str | int) -> int:
+    """Read a count. Refuse 0 and a negative number."""
+    count = int(value)
+    if count <= 0:
+        raise ValueError(f"{value!r} is not a positive count")
+    return count
+
+
+class CodeModeOptions(argclass.Group):
+    """Limits of one `code_mode` program."""
+
+    timeout: float = argclass.Argument(
+        default=CODE_MODE_TIMEOUT,
+        type=positive_seconds,
+        help="Seconds that one code_mode program can run; time spent on a question does not count",
+    )
+    max_calls: int = argclass.Argument(
+        default=CODE_MODE_MAX_CALLS,
+        type=positive_count,
+        help="Tool, resource, prompt and sandbox calls that one code_mode program can make",
+    )
+
+
 class JWTOptions(argclass.Group):
     """Independent JWT verification keys and common claim requirements."""
 
@@ -606,7 +640,7 @@ def open_text(path: str, mode: Literal["r", "w"]) -> Iterator[TextIO]:
 class Serve(Command):
     """Run the MCP server: on stdio by default, or over HTTP with `--protocol=http`.
 
-    Groups map to `[mcp.http]`, `[mcp.auth]` and `[mcp.auth.jwt]` in TOML.
+    Groups map to `[mcp.http]`, `[mcp.auth]`, `[mcp.auth.jwt]` and `[mcp.code_mode]` in TOML.
     Environment variables use the same group prefixes after `BACKLOG_MCP_`.
     """
 
@@ -627,6 +661,7 @@ class Serve(Command):
     )
     http = HTTPOptions(title="HTTP transport")
     auth = AuthOptions(title="HTTP authentication")
+    code_mode = CodeModeOptions(title="Code Mode")
     db = DbCommands(
         aliases=["da"],
         help="Dump or restore the database",
@@ -668,6 +703,7 @@ class Serve(Command):
         return 0
 
     async def __call__(self) -> int:
+        limit_code_mode(timeout=self.code_mode.timeout, max_calls=self.code_mode.max_calls)
         match self.protocol:
             case "http":
                 await httpd.serve(

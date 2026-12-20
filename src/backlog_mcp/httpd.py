@@ -293,6 +293,8 @@ def application(
             endpoint_path=ENDPOINT_PATH,
             title=f"backlog {VERSION}",
             description=CONSOLE_ABOUT,
+            # The Add agent dialog then offers `tools=native` and `tools=code`.
+            code_mode=configured.code_mode is not None,
         )
 
         async def console_index(request: web.Request) -> web.Response:

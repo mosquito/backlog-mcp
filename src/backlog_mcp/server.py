@@ -23,7 +23,7 @@ from aiohttp_tiny_mcp import (
     Text,
     elicit,
 )
-from aiohttp_tiny_mcp.monty import CodeMode
+from aiohttp_tiny_mcp.monty import CodeMode, Limits
 from aiohttp_tiny_mcp.monty.runtime import Runtime
 from aiohttp_tiny_mcp.protocol.models import CompleteParams, TextResourceContents
 from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
@@ -157,8 +157,13 @@ registry.provide(Backlog, active)
 registry.provide(Connection, active_connection)
 registry.provide(Transaction, active_transaction)
 registry.extension(embeddings.extension)
+#: The default limits of one program. The library defaults are 30 seconds and 32 calls;
+#: a program that reads a board task by task needs more.
+CODE_MODE_TIMEOUT = 120.0
+CODE_MODE_MAX_CALLS = 1000
 #: One `code_mode` call runs a Python program that combines the operations of its caller.
-registry.extension(CodeMode())
+code_mode = CodeMode(timeout=CODE_MODE_TIMEOUT, max_calls=CODE_MODE_MAX_CALLS)
+registry.extension(code_mode)
 
 #: The extension that carries the change notifications; see `changed`.
 EVENTS = "backlog-mcp/events"
@@ -204,10 +209,22 @@ def persistent_registry(
     # A suspended program waits in the session store, so each node can resume it.
     attached = registry.code_mode
     assert attached is not None, "the CodeMode extension is installed above"
+    limits = code_mode.limits
     configured.code_mode = Runtime(
-        attached.max_processes, attached.timeout, attached.addresses, configured.request_state
+        limits.max_processes, limits.timeout, attached.addresses, configured.request_state
     )
     return configured, storage
+
+
+def limit_code_mode(*, timeout: float, max_calls: int) -> None:
+    """Set the time and call limits of each later program.
+
+    Call it before `persistent_registry`. Values of 0 or less raise `ValueError`.
+    """
+    changed = {**code_mode.limits.model_dump(), "timeout": float(timeout), "max_calls": max_calls}
+    code_mode.limits = Limits.model_validate(changed)
+    assert registry.code_mode is not None, "the CodeMode extension is installed above"
+    registry.code_mode.timeout = code_mode.limits.timeout
 
 
 def use(backlog: Backlog) -> None:

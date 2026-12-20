@@ -199,6 +199,11 @@ A tool inside a program can ask the user to confirm, for example before `project
 program stops, and the answer resumes it. The server keeps the stopped program in its database
 for at most one minute, so with PostgreSQL another replica can take the answer.
 
+One program can run for 120 seconds and make 1000 calls. Change these limits with
+`--code-mode-timeout` and `--code-mode-max-calls`; both must be more than 0. The time that the
+user takes to answer a question does not count. The console shows the `tools` selector in its
+Add agent dialog.
+
 ## Connect an agent
 
 The configuration of each MCP client is different. The server generates it for you:
@@ -263,6 +268,8 @@ The environment variables use the prefix `BACKLOG_MCP_` and the table path:
 | `--auth-jwt-public-key` | `[mcp.auth.jwt] public_key` | `BACKLOG_MCP_AUTH_JWT_PUBLIC_KEY` |
 | `--auth-jwt-issuer` | `[mcp.auth.jwt] issuer` | `BACKLOG_MCP_AUTH_JWT_ISSUER` |
 | `--auth-jwt-audience` | `[mcp.auth.jwt] audience` | `BACKLOG_MCP_AUTH_JWT_AUDIENCE` |
+| `--code-mode-timeout` | `[mcp.code_mode] timeout` | `BACKLOG_MCP_CODE_MODE_TIMEOUT` |
+| `--code-mode-max-calls` | `[mcp.code_mode] max_calls` | `BACKLOG_MCP_CODE_MODE_MAX_CALLS` |
 
 Two variables take a list: `BACKLOG_MCP_AUTH_BASIC` and `BACKLOG_MCP_HTTP_ALLOWED_ORIGIN`. Write
 several values as a quoted list literal. A value that is not a list literal is one value, so
