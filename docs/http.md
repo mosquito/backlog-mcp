@@ -195,6 +195,10 @@ gets no new permissions. Add `tools=native` to hide `code_mode`, or `tools=code`
 `code_mode`; the program can still call the other tools. The guide is the resource
 `code-mode://guide`.
 
+A tool inside a program can ask the user to confirm, for example before `project_delete`. The
+program stops, and the answer resumes it. The server keeps the stopped program in its database
+for at most one minute, so with PostgreSQL another replica can take the answer.
+
 ## Connect an agent
 
 The configuration of each MCP client is different. The server generates it for you:

@@ -1,10 +1,12 @@
 """Code Mode: one `code_mode` call runs a Python program that combines backlog operations."""
 
 import json
+from collections.abc import Mapping
 from typing import Any
 
 import pytest
 from aiohttp.test_utils import TestServer
+from aiohttp_tiny_mcp import elicit_accept
 from aiohttp_tiny_mcp.client.base import BaseClient
 from aiohttp_tiny_mcp.protocol.models import CallToolResult, TextContent
 from test_events import call
@@ -107,15 +109,58 @@ async def test_a_program_runs_with_the_identity_of_its_caller(
         assert seen["listed"] == [] and seen["found"] == []
 
 
-@pytest.mark.parametrize("adapter", ["2025-06-18", "2026-07-28"])
-async def test_a_program_cannot_confirm_a_destructive_operation(
-    backlog: Backlog, adapter: str
+@pytest.mark.parametrize("adapter", ["2025-06-18", "2025-11-25", "2026-07-28"])
+@pytest.mark.parametrize("answer", [True, False])
+async def test_a_program_asks_the_user_to_confirm(
+    backlog: Backlog, adapter: str, answer: bool
 ) -> None:
-    """A tool that asks the user to confirm is refused in a program; the data stays."""
+    """The question of a tool reaches the user; the answer resumes the program."""
+
+    async def reply(request: Any) -> Mapping[str, Any]:
+        return elicit_accept({"ok": answer})
+
     app = httpd.application(backlog, basic=["alice:password"])
-    async with TestServer(app) as server, account(server, "alice", adapter=adapter) as alice:
-        project = await call(alice, "project_save", root="", name="Keep me")
-        await call(alice, "task_add", project=project["slug"], title="Kept")
+    async with (
+        TestServer(app) as server,
+        account(server, "alice", adapter=adapter, on_ask=reply) as alice,
+    ):
+        project = await call(alice, "project_save", root="", name="Doomed")
+        await call(alice, "task_add", project=project["slug"], title="Task")
         outcome = await run(alice, DELETE_PROJECT.replace("PROJECT", repr(project["slug"])))
-        assert "refused" in outcome, outcome
+        assert outcome["deleted"]["deleted"] is answer, outcome
+        remaining = (await call(alice, "project_list", all_computers=True))["count"]
+        assert remaining == (0 if answer else 1)
+
+
+async def test_a_program_fails_when_the_client_cannot_ask(backlog: Backlog) -> None:
+    """A client without elicitation gets the refusal of the tool; the data stays."""
+    app = httpd.application(backlog, basic=["alice:password"])
+    async with TestServer(app) as server, account(server, "alice", adapter="2025-06-18") as alice:
+        project = await call(alice, "project_save", root="", name="Keep me")
+        outcome = await run(alice, DELETE_PROJECT.replace("PROJECT", repr(project["slug"])))
+        assert "cannot ask" in outcome["refused"], outcome
         assert (await call(alice, "project_list", all_computers=True))["count"] == 1
+
+
+async def test_another_node_resumes_a_stopped_program(backlog: Backlog) -> None:
+    """The stopped program waits in the database, so a second server can take the answer."""
+    code = DELETE_PROJECT.replace("PROJECT", "'doomed'")
+    first = httpd.application(backlog, basic=["alice:password"])
+    second = httpd.application(backlog, basic=["alice:password"])
+    async with TestServer(first) as one, TestServer(second) as two:
+        async with account(one, "alice") as alice:
+            project = await call(alice, "project_save", root="", name="Doomed")
+            assert project["slug"] == "doomed"
+            asked = await alice.call_tool("code_mode", {"code": code})
+        assert isinstance(asked, dict) and asked["resultType"] == "input_required", asked
+        answers = {key: elicit_accept({"ok": True}) for key in asked["inputRequests"]}
+        async with account(two, "alice") as alice:
+            result = await alice.call_tool(
+                "code_mode",
+                {"code": code},
+                input_responses=answers,
+                request_state=asked["requestState"],
+            )
+            assert isinstance(result, CallToolResult) and not result.is_error, result
+            assert result.structured_content["deleted"]["deleted"] is True
+            assert (await call(alice, "project_list", all_computers=True))["count"] == 0

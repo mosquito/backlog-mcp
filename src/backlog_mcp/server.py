@@ -24,6 +24,7 @@ from aiohttp_tiny_mcp import (
     elicit,
 )
 from aiohttp_tiny_mcp.monty import CodeMode
+from aiohttp_tiny_mcp.monty.runtime import Runtime
 from aiohttp_tiny_mcp.protocol.models import CompleteParams, TextResourceContents
 from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
 from pydantic import BaseModel, Field, field_serializer
@@ -123,8 +124,8 @@ Read backlog://guide for the topic index. Use resources/read, or mcp_resources_r
 when connected with resources=tool. Discover resource addresses with resources/list and
 resources/templates/list, or mcp_resources_list in tool mode.
 When the code_mode tool is listed, use it to combine several calls or to return only part of
-a large result; read code-mode://guide first. A tool that asks the user to confirm cannot ask
-inside a program; call that tool directly.
+a large result; read code-mode://guide first. A tool inside a program can ask the user to
+confirm; the answer resumes the program.
 """.strip()
 
 #: The backlog the handlers work on. A context variable, so tests can run several at once.
@@ -200,8 +201,12 @@ def persistent_registry(
     configured.completer = registry.completer
     configured.providers = registry.providers
     configured.extensions = registry.extensions
-    # The workers of Code Mode belong to the runtime that the extension attached.
-    configured.code_mode = registry.code_mode
+    # A suspended program waits in the session store, so each node can resume it.
+    attached = registry.code_mode
+    assert attached is not None, "the CodeMode extension is installed above"
+    configured.code_mode = Runtime(
+        attached.max_processes, attached.timeout, attached.addresses, configured.request_state
+    )
     return configured, storage
 
 
