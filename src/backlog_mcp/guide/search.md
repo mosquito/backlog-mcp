@@ -17,6 +17,9 @@ A match is compact: `snippet` holds the matched text of a text match, or the sta
 body, and `body` is null. Read the record with `task_get` or `memory_get` when you need all of
 it. Set `full` to true only when you need the complete body of every match.
 
+A `comment` match can be an entry of the task history: `record` is `comment`, `status` or
+`move`.
+
 ## Multiple formulations
 
 `query` requires a list of 1–5 strings, even for one formulation. Use 2–5 short rephrasings of the

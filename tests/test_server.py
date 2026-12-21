@@ -841,6 +841,19 @@ async def test_note_delete_without_elicitation(client: BaseClient, backlog: Back
     assert await operations.read_note(await backlog.open(), backlog.actor, saved["id"]) is None
 
 
+async def test_search_finds_the_history_of_a_task(client: BaseClient) -> None:
+    task = await call(client, "task_add", title="History task")
+    await call(client, "task_update", id=task["id"], status="doing")
+    history = (await call(client, "task_get", id=task["id"]))["comments"]
+    assert [item["kind"] for item in history] == ["status"]
+    for query in ([f'"{history[0]["body"].split()[0]}"'], [history[0]["body"]]):
+        found = await search_call(client, query=query, kinds=["comments"], min_score=-1)
+        assert [(item["kind"], item["record"]) for item in found["comments"]] == [
+            ("comment", "status")
+        ]
+        assert found["comments"][0]["task_id"] == task["id"]
+
+
 async def test_search_matches_are_compact_unless_full(client: BaseClient) -> None:
     body = "First paragraph with the needle.\n\n" + "Long tail. " * 50
     task = await call(client, "task_add", title="Compact task", body=body)

@@ -313,7 +313,7 @@ def comments_table(items: Sequence[CommentOut | CommentHit], *, title: str) -> T
             str(item.task_id),
             Text(item.project),
             Text(item.task_assigned or "—"),
-            item.kind,
+            getattr(item, "record", item.kind),
             Text(snippet),
         )
     return table
