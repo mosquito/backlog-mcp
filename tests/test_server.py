@@ -1034,6 +1034,7 @@ async def test_initialize_includes_agent_workflow(client: BaseClient) -> None:
     assert result["instructions"] == INSTRUCTIONS
     for tool in ("project_board", "backlog://guide/workflow", "mcp_resources_read"):
         assert tool in result["instructions"]
+    assert "always use it for batch operations" in result["instructions"]
 
 
 def test_attribution_strings_round_trip_and_schema() -> None:
