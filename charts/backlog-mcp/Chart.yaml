@@ -1,6 +1,6 @@
 apiVersion: v2
 name: backlog-mcp
-description: A secure, single-replica deployment of backlog-mcp with persistent SQLite storage
+description: A secure deployment of backlog-mcp with SQLite on a volume or several replicas on PostgreSQL
 type: application
 version: 0.32.1
 appVersion: "0.32.1"
@@ -9,6 +9,7 @@ keywords:
   - mcp
   - backlog
   - sqlite
+  - postgresql
   - ai
 maintainers:
   - name: mosquito
