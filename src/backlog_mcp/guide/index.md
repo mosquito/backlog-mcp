@@ -16,8 +16,9 @@ arguments to read the next page. `limit` sets the size of a page. In a `code_mod
 call of one of these tools gives a cursor: `await cursor.next()` reads one page and
 `await cursor.fetch_all()` reads all remaining items as one list.
 
-When `code_mode` is listed, it is usually the right tool. Prefer one `code_mode` program to a
-chain of separate calls: one program reads the board, the memory entries and the tasks of a
-step, or writes several tasks and their links, and returns only the fields that you need. Call
-a tool directly when one call is enough. Read `code-mode://guide` first. A tool inside a
-program can ask the user to confirm; the answer resumes the program.
+When `code_mode` is listed, always use it for batch operations: read or change several tasks,
+memory entries or links in one `code_mode` program, not in a chain of separate calls. One
+program reads the board, the memory entries and the tasks of a step, or writes several tasks
+and their links, and returns only the fields that you need. Call a tool directly only when one
+call is enough. Read `code-mode://guide` first. A tool inside a program can ask the user to
+confirm; the answer resumes the program.

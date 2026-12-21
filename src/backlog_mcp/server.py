@@ -123,11 +123,12 @@ Search other projects by topic only when needed; do not load unrelated memory.
 Read backlog://guide for the topic index. Use resources/read, or mcp_resources_read(uri=...)
 when connected with resources=tool. Discover resource addresses with resources/list and
 resources/templates/list, or mcp_resources_list in tool mode.
-When the code_mode tool is listed, it is usually the right tool: prefer one code_mode program
-to a chain of separate calls. One program reads the board, the memory entries and the tasks of
-a step, or writes several tasks and their links, and returns only the fields that you need.
-Call a tool directly when one call is enough. Read code-mode://guide first. A tool inside a
-program can ask the user to confirm; the answer resumes the program.
+When the code_mode tool is listed, always use it for batch operations: read or change several
+tasks, memory entries or links in one code_mode program, not in a chain of separate calls. One
+program reads the board, the memory entries and the tasks of a step, or writes several tasks
+and their links, and returns only the fields that you need. Call a tool directly only when one
+call is enough. Read code-mode://guide first. A tool inside a program can ask the user to
+confirm; the answer resumes the program.
 """.strip()
 
 #: The backlog the handlers work on. A context variable, so tests can run several at once.

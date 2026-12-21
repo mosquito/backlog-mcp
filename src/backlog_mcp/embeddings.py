@@ -186,6 +186,10 @@ class CommentHit(Actor):
     )
     project: str
     kind: Literal["comment"] = "comment"
+    record: Literal["comment", "status", "move"] = Field(
+        default="comment",
+        description="What the entry is: a comment, a status change or a move of the task.",
+    )
     created_at: Seconds
     match: Literal["fts", "semantic"]
     score: float | None = None
@@ -685,6 +689,8 @@ def note_hit(note: Note, *, full: bool, match: Literal["fts", "semantic"]) -> No
 def comment_hit(comment: Comment, *, full: bool, match: Literal["fts", "semantic"]) -> CommentHit:
     """Build a comment match. A compact match has no body."""
     data = asdict(comment)
+    # `kind` of a match names the content type. The history kind goes to `record`.
+    data["record"] = data.pop("kind")
     data["snippet"] = comment.snippet or comment.body[:200]
     if not full:
         data["body"] = None
