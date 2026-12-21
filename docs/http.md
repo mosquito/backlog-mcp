@@ -199,7 +199,8 @@ A tool inside a program can ask the user to confirm, for example before `project
 program stops, and the answer resumes it. The server keeps the stopped program in its database
 for at most one minute, so with PostgreSQL another replica can take the answer.
 
-One program can run for 120 seconds and make 1000 calls. Change these limits with
+One program can run for 600 seconds and make 100000 calls, so it can change tens of thousands
+of tasks. Its interpreter can use 256 MiB of memory. Change the time and call limits with
 `--code-mode-timeout` and `--code-mode-max-calls`; both must be more than 0. The time that the
 user takes to answer a question does not count. The console shows the `tools` selector in its
 Add agent dialog.

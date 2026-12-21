@@ -64,9 +64,9 @@ http:
 # Limits of one code_mode program. Both values must be more than 0.
 codeMode:
   # Seconds that one program can run. The time spent on a question does not count.
-  timeout: 120
+  timeout: 600
   # Tool, resource, prompt and sandbox calls that one program can make.
-  maxCalls: 1000
+  maxCalls: 100000
 
 resources:
   requests:
