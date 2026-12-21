@@ -7,6 +7,7 @@ import pytest
 from aiohttp import encode_basic_auth
 from aiohttp.test_utils import TestClient, TestServer
 from helpers import mutate
+from searching import search
 from test_events import call
 from test_tenants import account, yes
 
@@ -160,14 +161,14 @@ async def test_vector_search_follows_group_membership(backlog: Backlog) -> None:
         alice.transaction,
     )
     query = embeddings.Search(query=["rotate the signing keys"], all_computers=True)
-    found = await embeddings.search(query, bob, await bob.open(), bob.transaction)
+    found = await search(query, bob, await bob.open(), bob.transaction)
     assert [item.id for item in found.tasks] == [task.id]
     await mutate(
         scope.remove_group_member(connection, alice.actor, group, bob.principal),
         alice.transaction,
     )
     embeddings.invalidate(bob)
-    found = await embeddings.search(query, bob, await bob.open(), bob.transaction)
+    found = await search(query, bob, await bob.open(), bob.transaction)
     assert found.tasks == []
 
 

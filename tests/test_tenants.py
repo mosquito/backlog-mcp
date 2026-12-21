@@ -11,6 +11,7 @@ from aiohttp.test_utils import TestClient, TestServer, make_mocked_request
 from aiohttp_tiny_mcp import Client, elicit_accept
 from aiohttp_tiny_mcp.client.base import Elicitor
 from aiohttp_tiny_mcp.testing import pick
+from searching import search_call
 from test_events import call, collect
 
 from backlog_mcp import backlog as scope
@@ -66,7 +67,7 @@ async def test_users_cannot_read_or_mutate_each_others_data(backlog: Backlog, ad
             assert (await call(bob, "project_list", all_computers=True))["items"] == []
             assert (await call(bob, "task_list", all_computers=True))["items"] == []
             assert (await call(bob, "memory_list", all_computers=True))["items"] == []
-            found = await call(bob, "search", query=["Confidential"], all_computers=True)
+            found = await search_call(bob, query=["Confidential"], all_computers=True)
             assert not found["tasks"] and not found["memory"] and not found["comments"]
             assert (await call(bob, "stats", all_computers=True))["total"] == 0
             for method, args in (
@@ -86,7 +87,7 @@ async def test_users_cannot_read_or_mutate_each_others_data(backlog: Backlog, ad
             # IDs are unique across the shared database.
             assert own["id"] != task["id"]
             await call(bob, "task_update", id=own["id"], title="Bob updated")
-            found = await call(bob, "search", query=["Confidential"], all_projects=True)
+            found = await search_call(bob, query=["Confidential"], all_projects=True)
             assert all(item["title"] != "ConfidentialTask" for item in found["tasks"])
             assert not found["memory"] and not found["comments"]
             assert (await call(alice, "task_get", id=task["id"]))["title"] == "ConfidentialTask"

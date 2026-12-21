@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Annotated, Literal, Self
 from weakref import WeakKeyDictionary
 
 import numpy as np
-from aiohttp_tiny_mcp import Extension
+from aiohttp_tiny_mcp import Extension, Page
 from aiohttp_tiny_mcp.protocol.core import Failure, FailureKind, Rejected
 from aiohttp_tiny_mcp.protocol.models import ResultModel
 from numpy.typing import NDArray
@@ -25,6 +25,7 @@ from . import backlog as scope
 from .backlog import Backlog
 from .db import QUERIES, Connection, Database, SearchSyntaxError, Transaction, data_version
 from .models import Actor, CommentOut, NoteOut, ProjectOut, Status, TaskOut
+from .paging import page_cursor, page_offset
 from .records import Comment, Note, Project, Task
 
 if TYPE_CHECKING:
@@ -127,7 +128,10 @@ class Search(BaseModel):
     all_computers: bool = Field(default=False, description="Every project of every computer.")
     status: list[Status] | None = Field(default=None, description="Task statuses only.")
     tag: str | None = None
-    limit: int = Field(default=20, ge=1, le=200, description="Maximum matches per content kind.")
+    limit: int = Field(default=20, ge=1, le=200, description="Most matches in one page.")
+    cursor: str | None = Field(
+        default=None, description="The nextCursor of the previous page. Omit for the first page."
+    )
     min_score: float = Field(
         default=DEFAULT_MIN_SCORE,
         ge=-1,
@@ -141,6 +145,7 @@ class Search(BaseModel):
 
 
 class TaskHit(TaskOut):
+    kind: Literal["task"] = "task"
     match: Literal["fts", "semantic"] = Field(description="How this record matched the query.")
     score: float | None = Field(
         default=None,
@@ -151,6 +156,7 @@ class TaskHit(TaskOut):
 
 
 class NoteHit(NoteOut):
+    kind: Literal["memory"] = "memory"
     match: Literal["fts", "semantic"] = Field(description="How this record matched the query.")
     score: float | None = Field(
         default=None,
@@ -161,25 +167,42 @@ class NoteHit(NoteOut):
 
 
 class CommentHit(CommentOut):
+    kind: Literal["comment"] = "comment"
     match: Literal["fts", "semantic"]
     score: float | None = None
     snippet: str | None = None
 
 
 class ProjectHit(ProjectOut):
+    kind: Literal["project"] = "project"
     match: Literal["fts", "semantic"]
     score: float | None = None
 
 
-class Matches(Actor):
-    queries: list[str] = Field(default_factory=list)
-    model: str = MODEL_NAME
+class Ranked(Actor):
+    """The matches of one search, ranked for each kind of content."""
+
     tasks: list[TaskHit]
     projects: list[ProjectHit]
     memory: list[NoteHit]
     comments: list[CommentHit]
-    count: int
     project: str | None
+
+
+Hit = Annotated[TaskHit | NoteHit | CommentHit | ProjectHit, Field(discriminator="kind")]
+
+
+class Matches(Actor, Page[Hit]):
+    """One page of matches. `kind` tells a task, a memory entry, a comment and a project apart.
+
+    Text matches come first. Semantic matches follow, the best score first.
+    """
+
+    queries: list[str] = Field(default_factory=list)
+    model: str = MODEL_NAME
+    project: str | None = Field(
+        default=None, description="Owner-qualified project searched, absent when global."
+    )
 
 
 async def encode(texts: list[str]) -> NDArray[np.float32]:
@@ -550,12 +573,44 @@ def split_query(query: str) -> tuple[str | None, str | None]:
     return " ".join(match.group() for match in phrases), query.replace('"', "")
 
 
+KINDS = ("tasks", "memory", "comments", "projects")
+
+
 async def search(
     args: Search, backlog: Backlog, connection: Connection, transaction: Transaction
 ) -> Matches:
+    """Return one page of the matches of all kinds in one ranked list."""
+    offset = page_offset(args.cursor)
+    # One more match than the page shows tells if a next page exists.
+    ranked = await rank_matches(
+        args.model_copy(update={"limit": offset + args.limit + 1}), backlog, connection, transaction
+    )
+    hits = sorted(
+        (
+            # Text matches have no score: keep the rank of each kind and alternate the kinds.
+            ((0, position, 0.0) if item.score is None else (1, -item.score, position), order, item)
+            for order, name in enumerate(KINDS)
+            for position, item in enumerate(getattr(ranked, name))
+        ),
+        key=lambda entry: entry[:2],
+    )
+    shown = [item for _, _, item in hits[offset : offset + args.limit]]
+    return Matches(
+        items=shown,
+        next_cursor=page_cursor(offset, len(shown), more=len(hits) > offset + len(shown)),
+        queries=args.query,
+        project=ranked.project,
+        computer=ranked.computer,
+        principal=ranked.principal,
+    )
+
+
+async def rank_matches(
+    args: Search, backlog: Backlog, connection: Connection, transaction: Transaction
+) -> Ranked:
     """Preserve exact text matches before fusing only semantic formulations."""
     modes = [split_query(text.strip()) for text in args.query]
-    results: list[Matches] = []
+    results: list[Ranked] = []
     for text_query, _ in modes:
         if text_query is not None:
             results.append(
@@ -582,28 +637,23 @@ async def search(
             rank_scores(semantic.comments)
             rank_scores(semantic.projects)
         results.append(semantic)
-    result = merge_matches(results, args.limit)
-    result.queries = args.query
-    return result
+    return merge_matches(results, args.limit)
 
 
-def merge_matches(results: list[Matches], limit: int) -> Matches:
+def merge_matches(results: list[Ranked], limit: int) -> Ranked:
     result = results[0].model_copy(deep=True)
-    for name in ("tasks", "memory", "comments", "projects"):
+    for name in KINDS:
         items = {item.id: item for item in getattr(result, name)}
         for other in results[1:]:
             for item in getattr(other, name):
                 items.setdefault(item.id, item)
         setattr(result, name, list(items.values())[:limit])
-    result.count = sum(
-        len(getattr(result, name)) for name in ("tasks", "memory", "comments", "projects")
-    )
     return result
 
 
 async def search_mode(
     args: Search, backlog: Backlog, connection: Connection, transaction: Transaction
-) -> Matches:
+) -> Ranked:
     """Choose text or vector search, then fetch accessible records."""
     from . import server
 
@@ -700,12 +750,11 @@ async def search_mode(
             )
             for item in lexical_projects
         ]
-        return Matches(
+        return Ranked(
             tasks=exact_tasks,
             memory=exact_notes,
             comments=exact_comments,
             projects=exact_projects,
-            count=len(exact_tasks) + len(exact_notes) + len(exact_comments) + len(exact_projects),
             project=reach.slug,
             computer=backlog.computer,
             principal=backlog.principal,
@@ -869,12 +918,11 @@ async def search_mode(
                 score=project_scores.get(record_id),
             )
         )
-    return Matches(
+    return Ranked(
         projects=project_hits,
         comments=comment_hits,
         tasks=task_hits,
         memory=note_hits,
-        count=len(task_hits) + len(note_hits) + len(comment_hits) + len(project_hits),
         project=reach.slug,
         computer=backlog.computer,
         principal=backlog.principal,

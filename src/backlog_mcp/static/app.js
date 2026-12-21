@@ -84,7 +84,15 @@ function notify(error) {
 async function call(name, args = {}) {
   const active = client;
   try {
-    return await active.call(name, args);
+    const result = await active.call(name, args);
+    // The project choosers need every project, so read the pages that follow the first one.
+    if (name === "project_list")
+      for (let cursor = result.nextCursor; cursor; ) {
+        const page = await active.call(name, { ...args, cursor });
+        result.items.push(...page.items);
+        cursor = page.nextCursor;
+      }
+    return result;
   } catch (error) {
     if (error instanceof HttpError && error.status === 401 && active === client) {
       identity = null;
@@ -388,7 +396,7 @@ async function board(target) {
         status: visibleStatuses,
         limit: 100,
       });
-      const tasks = found.tasks.filter((task) => !priorityValue || task.priority === priorityValue);
+      const tasks = found.items.filter((task) => !priorityValue || task.priority === priorityValue);
       const matches = tableView
         ? [tasks]
         : groups.map((group) => tasks.filter((task) => group.includes(task.status)));
@@ -847,7 +855,7 @@ async function detail(task) {
         limit: 9,
         min_score: 0.12,
       });
-      return found.tasks.filter((item) => item.id !== task.id).slice(0, 8);
+      return found.items.filter((item) => item.id !== task.id).slice(0, 8);
     },
     onSelect: (item) => {
       target.value = item ? item.id : "";
@@ -969,6 +977,7 @@ syntaxHelp.addEventListener("toggle", async () => {
   }
 });
 const searchKinds = [...dialog.querySelectorAll('[name="search-kind"]')];
+const searchGroups = { task: "tasks", memory: "memory", comment: "comments", project: "projects" };
 const searchLabels = {
   tasks: "Tasks",
   comments: "Comments",
@@ -1182,8 +1191,11 @@ async function search() {
     else args.all_computers = true;
     const key = JSON.stringify([endpoint, identity.principal, args]);
     const position = searchPosition?.key === key ? searchPosition : null;
-    const found = await call("search", args);
+    const page = await call("search", args);
     if (current !== searchGeneration || !identity || !dialog.open) return;
+    // The page mixes the kinds by rank. The dialog shows one group for each kind.
+    const found = { tasks: [], memory: [], comments: [], projects: [] };
+    for (const item of page.items) found[searchGroups[item.kind]].push(item);
     query.setAttribute("aria-busy", "false");
     results.replaceChildren();
     for (const kind of kinds) {

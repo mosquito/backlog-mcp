@@ -7,6 +7,7 @@ from enum import StrEnum, unique
 from typing import Annotated, Any, Literal
 from urllib.parse import unquote
 
+from aiohttp_tiny_mcp import Page
 from pydantic import (
     AfterValidator,
     BaseModel,
@@ -373,7 +374,7 @@ class NoteOut(Attributed):
 
 
 class NoteListItem(Attributed):
-    """Compact note metadata for listings; retrieve the note for its full body."""
+    """Compact memory entry metadata for listings; retrieve the entry for its full body."""
 
     id: int
     project: str = Field(description="Owner-qualified name of the owning project.")
@@ -393,45 +394,44 @@ class NoteListItem(Attributed):
     )
 
 
-class Projects(Actor):
-    items: list[ProjectOut]
-    count: int
+class Listing(Actor):
+    """The fields that a page of a listing has in addition to `items` and `nextCursor`."""
+
+    count: int = Field(description="All matches of the filters, in all pages.")
 
 
-class Tasks(Actor):
-    items: list[TaskListItem]
-    count: int
+class Projects(Listing, Page[ProjectOut]):
+    """One page of projects."""
+
+
+class ScopedListing(Listing):
     project: str | None = Field(
         default=None, description="Owner-qualified project searched, absent when global."
     )
 
 
-class Notes(Actor):
-    items: list[NoteListItem]
-    count: int
-    project: str | None = Field(
-        default=None, description="Owner-qualified project searched, absent when global."
-    )
+class Tasks(ScopedListing, Page[TaskListItem]):
+    """One page of compact tasks."""
 
 
-class FullTasks(Actor):
-    """Task listing with complete task bodies."""
-
-    items: list[TaskOut]
-    count: int
-    project: str | None = Field(
-        default=None, description="Owner-qualified project searched, absent when global."
-    )
+class Notes(ScopedListing, Page[NoteListItem]):
+    """One page of compact memory entries."""
 
 
-class FullNotes(Actor):
-    """Note listing with complete note bodies."""
+class FullTasks(ScopedListing, Page[TaskOut]):
+    """One page of tasks with complete task bodies."""
 
-    items: list[NoteOut]
-    count: int
-    project: str | None = Field(
-        default=None, description="Owner-qualified project searched, absent when global."
-    )
+
+class FullNotes(ScopedListing, Page[NoteOut]):
+    """One page of memory entries with complete bodies."""
+
+
+class AnyTasks(ScopedListing, Page[TaskListItem | TaskOut]):
+    """One page of tasks. The items are compact, or complete when `full` is true."""
+
+
+class AnyNotes(ScopedListing, Page[NoteListItem | NoteOut]):
+    """One page of memory entries. The items are compact, or complete when `full` is true."""
 
 
 class BoardProject(BaseModel):

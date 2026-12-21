@@ -56,6 +56,8 @@ from .models import (
     RANKS,
     Action,
     Actor,
+    AnyNotes,
+    AnyTasks,
     BoardCounts,
     BoardProject,
     BoardSection,
@@ -64,14 +66,11 @@ from .models import (
     Comments,
     Deleted,
     Event,
-    FullNotes,
-    FullTasks,
     Identity,
     Kind,
     LinkChange,
     NoteListItem,
     NoteOut,
-    Notes,
     NullableAssignment,
     NullableString,
     Priority,
@@ -93,6 +92,7 @@ from .models import (
     relation,
 )
 from .names import owner_name, principal_label, principal_user
+from .paging import page_cursor, page_offset
 from .records import (
     NOTE_LIMIT,
     AssignmentConflict,
@@ -159,11 +159,11 @@ registry.provide(Backlog, active)
 registry.provide(Connection, active_connection)
 registry.provide(Transaction, active_transaction)
 registry.extension(embeddings.extension)
-#: The default limits of one program. The library defaults are 30 seconds, 32 calls and
-#: 32 MiB; a program that changes tens of thousands of tasks needs more.
+#: The default limits of one program. The library defaults are 60 seconds, 1024 calls and
+#: 64 MiB; a program that changes tens of thousands of tasks needs more.
 CODE_MODE_TIMEOUT = 600.0
 CODE_MODE_MAX_CALLS = 100_000
-#: The memory of the interpreter. Results of 20000 parallel calls do not fit in 32 MiB.
+#: The memory of the interpreter. Results of 20000 parallel calls did not fit in 32 MiB.
 CODE_MODE_MEMORY = 256 * 1024 * 1024
 #: One `code_mode` call runs a Python program that combines the operations of its caller.
 code_mode = CodeMode(
@@ -866,6 +866,10 @@ class ListProjects(BaseModel):
         default=None, description="Projects of this other computer instead of this one."
     )
     all_computers: bool = Field(default=False, description="Projects of every computer.")
+    limit: int = Field(default=100, ge=1, le=500, description="Most projects in one page.")
+    cursor: str | None = Field(
+        default=None, description="The nextCursor of the previous page. Omit for the first page."
+    )
 
 
 class SaveProject(BaseModel):
@@ -966,8 +970,10 @@ class ListTasks(BaseModel):
     order: Literal["backlog", "recent"] = Field(
         default="backlog", description="`backlog` is by priority, `recent` is by last change."
     )
-    limit: int = Field(default=50, ge=1, le=500)
-    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=500, description="Most tasks in one page.")
+    cursor: str | None = Field(
+        default=None, description="The nextCursor of the previous page. Omit for the first page."
+    )
     full: bool = Field(
         default=False,
         description="Include complete task bodies. Defaults to compact task metadata and snippets.",
@@ -1003,8 +1009,10 @@ class AssignedTasks(BaseModel):
         default=None,
         description="Literal prefix; null or omitted selects the current username@computer:.",
     )
-    limit: int = Field(default=50, ge=1, le=500)
-    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=500, description="Most tasks in one page.")
+    cursor: str | None = Field(
+        default=None, description="The nextCursor of the previous page. Omit for the first page."
+    )
 
 
 class UnlinkTask(BaseModel):
@@ -1179,8 +1187,10 @@ class ListNotes(BaseModel):
             "Null lists both within the selected scope, including visible global entries."
         ),
     )
-    limit: int = Field(default=50, ge=1, le=500)
-    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=500, description="Most entries in one page.")
+    cursor: str | None = Field(
+        default=None, description="The nextCursor of the previous page. Omit for the first page."
+    )
     full: bool = Field(
         default=False,
         description=(
@@ -1278,13 +1288,16 @@ async def project_list(args: ListProjects, backlog: Backlog, connection: Connect
     found = await read_projects(
         connection, backlog.actor, archived=args.archived, computer=reach.computer
     )
+    offset = page_offset(args.cursor)
+    shown = found[offset : offset + args.limit]
     return Projects(
         principal=backlog.principal,
         computer=backlog.computer,
         items=[
             project_out(item, computer=backlog.computer, principal=backlog.principal)
-            for item in found
+            for item in shown
         ],
+        next_cursor=page_cursor(offset, len(shown), more=offset + len(shown) < len(found)),
         count=len(found),
     )
 
@@ -1460,7 +1473,7 @@ async def task_add(
 @registry.tool(
     title="List tasks", annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD, icons=[Icons.LAYER_GROUP]
 )
-async def task_list(args: ListTasks, backlog: Backlog, connection: Connection) -> Tasks | FullTasks:
+async def task_list(args: ListTasks, backlog: Backlog, connection: Connection) -> AnyTasks:
     """List tasks with filters. To pick the next task, use project_board. Defaults to open tasks
     ordered by priority. To read or change many of them, prefer one code_mode program when that
     tool is listed. See backlog://guide/tasks."""
@@ -1470,6 +1483,7 @@ async def task_list(args: ListTasks, backlog: Backlog, connection: Connection) -
         computer=args.computer,
         all_computers=args.all_computers,
     )
+    offset = page_offset(args.cursor)
     found = await read_tasks(
         connection,
         backlog.actor,
@@ -1480,7 +1494,7 @@ async def task_list(args: ListTasks, backlog: Backlog, connection: Connection) -
         priority=args.priority,
         order=args.order,
         limit=args.limit,
-        offset=args.offset,
+        offset=offset,
     )
     total = await count_tasks(
         connection,
@@ -1491,16 +1505,9 @@ async def task_list(args: ListTasks, backlog: Backlog, connection: Connection) -
         tag=args.tag,
         priority=args.priority,
     )
-    if args.full:
-        return FullTasks(
-            items=[task_out(item) for item in found],
-            count=total,
-            project=reach.slug,
-            computer=backlog.computer,
-            principal=backlog.principal,
-        )
-    return Tasks(
-        items=[task_list_item(item) for item in found],
+    return AnyTasks(
+        items=[task_out(item) if args.full else task_list_item(item) for item in found],
+        next_cursor=page_cursor(offset, len(found), more=offset + len(found) < total),
         count=total,
         project=reach.slug,
         computer=backlog.computer,
@@ -1534,19 +1541,20 @@ async def task_assigned(args: AssignedTasks, backlog: Backlog, connection: Conne
     Null or omitted prefix selects the current principal. Use username@computer: for a
     principal or username@computer:marker for an agent marker prefix. Percent and underscore
     are literal characters, not wildcards. Matching is case-sensitive. Closed tasks remain
-    assigned until explicitly released. Count includes all matches before pagination.
+    assigned until explicitly released. Count includes the matches of all pages.
     Read backlog://guide/tasks for rules."""
     prefix = args.prefix
     if prefix is None:
         prefix = principal_label(backlog.principal, backlog.computer) + ":"
-    tasks = await assigned_tasks(
-        connection, backlog.actor, prefix, limit=args.limit, offset=args.offset
-    )
+    offset = page_offset(args.cursor)
+    tasks = await assigned_tasks(connection, backlog.actor, prefix, limit=args.limit, offset=offset)
+    total = await count_assigned(connection, backlog.actor, prefix)
     return Tasks(
         principal=backlog.principal,
         computer=backlog.computer,
         items=[task_list_item(task) for task in tasks],
-        count=await count_assigned(connection, backlog.actor, prefix),
+        next_cursor=page_cursor(offset, len(tasks), more=offset + len(tasks) < total),
+        count=total,
     )
 
 
@@ -1985,9 +1993,7 @@ async def memory_get(args: ReadNote, backlog: Backlog) -> NoteOut:
     annotations=Hint.READ_ONLY | ~Hint.OPEN_WORLD,
     icons=[Icons.LAYER_GROUP],
 )
-async def memory_list(
-    args: ListNotes, backlog: Backlog, connection: Connection
-) -> Notes | FullNotes:
+async def memory_list(args: ListNotes, backlog: Backlog, connection: Connection) -> AnyNotes:
     """List memory entries. For initial context, use project=<full_name>.
     Keep the default compact result, then read relevant entries with memory_get.
     Includes your personal entries and entries shared with the selected project.
@@ -2001,6 +2007,7 @@ async def memory_list(
         computer=args.computer,
         all_computers=args.all_computers,
     )
+    offset = page_offset(args.cursor)
     found = await read_notes(
         connection,
         backlog.actor,
@@ -2009,7 +2016,7 @@ async def memory_list(
         tag=args.tag,
         shared=args.shared,
         limit=args.limit,
-        offset=args.offset,
+        offset=offset,
     )
     total = await count_notes(
         connection,
@@ -2019,16 +2026,9 @@ async def memory_list(
         tag=args.tag,
         shared=args.shared,
     )
-    if args.full:
-        return FullNotes(
-            items=[note_out(item) for item in found],
-            count=total,
-            project=reach.slug,
-            computer=backlog.computer,
-            principal=backlog.principal,
-        )
-    return Notes(
-        items=[note_list_item(item) for item in found],
+    return AnyNotes(
+        items=[note_out(item) if args.full else note_list_item(item) for item in found],
+        next_cursor=page_cursor(offset, len(found), more=offset + len(found) < total),
         count=total,
         project=reach.slug,
         computer=backlog.computer,

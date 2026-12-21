@@ -47,11 +47,14 @@ try {
       result = { ...task, assigned };
     } else if (name === "task_assigned") {
       reads.push(args);
+      // The cursor of this imitation is the offset of the next page as text.
+      const offset = Number(args.cursor || 0);
       result = {
         count: 51,
-        items: Array.from({ length: args.offset ? 1 : 50 }, (_, i) => ({
+        nextCursor: offset ? null : "50",
+        items: Array.from({ length: offset ? 1 : 50 }, (_, i) => ({
           ...task,
-          id: args.offset + i + 1,
+          id: offset + i + 1,
           assigned: "test@browser:agent",
         })),
       };
@@ -88,11 +91,11 @@ try {
   assert.equal(await page.getByRole("button", { name: "Release task", exact: true }).count(), 0);
   await page.goto(url + "?view=assigned");
   await page.getByRole("link", { name: "Next", exact: true }).click();
-  await page.getByText("51 assignments · 51–51 shown").waitFor();
-  assert.equal(reads.at(-1).offset, 50);
+  await page.getByText("51 assignments · 1 on this page").waitFor();
+  assert.equal(reads.at(-1).cursor, "50");
   await page.getByLabel("Assignment prefix").fill("other@computer:");
   await page.getByRole("button", { name: "Filter", exact: true }).click();
-  await page.getByText("51 assignments · 1–50 shown").waitFor();
+  await page.getByText("51 assignments · 50 on this page").waitFor();
   assert.equal(reads.at(-1).prefix, "other@computer:");
   for (const width of [1280, 390])
     for (const colorScheme of ["light", "dark"]) {

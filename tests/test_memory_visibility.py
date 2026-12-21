@@ -6,6 +6,7 @@ import json
 import pytest
 from aiohttp.test_utils import TestServer
 from aiohttp_tiny_mcp.protocol.selection import AdapterSet
+from searching import search_call
 from test_events import call, collect
 from test_tenants import account
 
@@ -44,8 +45,8 @@ async def test_memory_sharing_and_scope(backlog, adapter):
                 "id"
             ] == private["id"]
             for query in (['"needle"'], ["needle"]):
-                result = await call(
-                    client, "search", project=project, query=query, kinds=["memory"], min_score=-1
+                result = await search_call(
+                    client, project=project, query=query, kinds=["memory"], min_score=-1
                 )
                 assert {item["id"] for item in result["memory"]} == visible
         for name, args in (
@@ -67,7 +68,7 @@ async def test_memory_sharing_and_scope(backlog, adapter):
         await call(alice, "memory_sharing", id=personal["id"], shared=False, global_scope=True)
         await call(alice, "memory_sharing", id=shared["id"], shared=True, global_scope=True)
         assert (await call(eve, "memory_list", all_computers=True))["items"] == []
-        assert (await call(eve, "search", query=['"needle"'], all_computers=True))["memory"] == []
+        assert (await search_call(eve, query=['"needle"'], all_computers=True))["memory"] == []
         assert (await eve.call_tool("memory_get", {"id": shared["id"]})).is_error
         for client, visible in (
             (alice, {personal["id"], shared["id"], elsewhere["id"]}),
@@ -80,8 +81,8 @@ async def test_memory_sharing_and_scope(backlog, adapter):
             board = await call(client, "project_board", project=other)
             assert {item["id"] for item in board["global_memory"]} == visible - {elsewhere["id"]}
             for query in (['"needle"'], ["needle"]):
-                result = await call(
-                    client, "search", project=other, query=query, kinds=["memory"], min_score=-1
+                result = await search_call(
+                    client, project=other, query=query, kinds=["memory"], min_score=-1
                 )
                 assert {item["id"] for item in result["memory"]} == visible
         outsider = (await call(eve, "project_save", root="", name="Outside"))["full_name"]

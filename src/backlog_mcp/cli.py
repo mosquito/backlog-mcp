@@ -60,9 +60,6 @@ from .models import (
     Tasks,
 )
 from .models import (
-    Projects as ProjectList,
-)
-from .models import (
     Stats as StatsOut,
 )
 from .names import default_user, principal_label, principal_user
@@ -863,12 +860,10 @@ class Init(Command):
         if self.project_name and not self.project_name.strip():
             raise ToolError("project name must not be empty")
         if self.existing:
-            known = await self.connection.call(
-                ProjectList, "project_list", archived=True, all_computers=True
-            )
+            known = await self.connection.projects(archived=True, all_computers=True)
             matches = [
                 item
-                for item in known.items
+                for item in known
                 if self.existing in {item.full_name, item.slug, f"#{item.id}"}
             ]
             if not matches:
@@ -1175,14 +1170,10 @@ class Projects(Command):
     )
 
     async def __call__(self) -> int:
-        found = await self.connection.call(
-            ProjectList,
-            "project_list",
-            archived=self.archived,
-            computer=self.at or None,
-            all_computers=self.all_computers,
+        found = await self.connection.projects(
+            archived=self.archived, computer=self.at or None, all_computers=self.all_computers
         )
-        console.print(projects_table(found.items, computer=self.connection.computer))
+        console.print(projects_table(found, computer=self.connection.computer))
         return 0
 
 
@@ -1246,7 +1237,10 @@ class Search(Command):
     tag: str = argclass.Argument(
         default="", help="Filter by task or note tags; comments use their task tags"
     )
-    limit: int = argclass.Argument(default=20, help="Most matches to print, of each kind")
+    limit: int = argclass.Argument(default=20, help="Most matches to print, of all kinds")
+    cursor: str | None = argclass.Argument(
+        default=None, type=str, help="Cursor of the next page, as the previous page printed it"
+    )
     min_score: float | None = argclass.Argument(
         default=None,
         help="Minimum vector similarity (-1 to 1), default 0.15; does not filter text matches",
@@ -1262,39 +1256,47 @@ class Search(Command):
             kinds=self.kind or None,
             tag=self.tag or None,
             limit=self.limit,
+            cursor=self.cursor,
             min_score=self.min_score,
         )
         where = self.label(matches)
+        # The page mixes the kinds by rank. Print one table for each kind.
+        tasks = [item for item in matches.items if isinstance(item, embeddings.TaskHit)]
+        projects = [item for item in matches.items if isinstance(item, embeddings.ProjectHit)]
+        comments = [item for item in matches.items if isinstance(item, embeddings.CommentHit)]
+        memory = [item for item in matches.items if isinstance(item, embeddings.NoteHit)]
         if not self.kind or "tasks" in self.kind:
             console.print(
                 tasks_table(
-                    matches.tasks,
-                    title=f"{len(matches.tasks)} task match(es) for {text!r} in {where}",
+                    tasks,
+                    title=f"{len(tasks)} task match(es) for {text!r} in {where}",
                     wide=matches.project is None,
                     computer=self.connection.computer,
                 )
             )
-        if matches.projects or "projects" in self.kind:
-            table = projects_table(matches.projects, computer=self.connection.computer)
-            table.title = f"{len(matches.projects)} project match(es) for {text!r} in {where}"
+        if projects or "projects" in self.kind:
+            table = projects_table(projects, computer=self.connection.computer)
+            table.title = f"{len(projects)} project match(es) for {text!r} in {where}"
             console.print(table)
-        if matches.comments or "comments" in self.kind:
+        if comments or "comments" in self.kind:
             console.print(
                 comments_table(
-                    matches.comments,
-                    title=f"{len(matches.comments)} comment match(es) for {text!r} in {where}",
+                    comments,
+                    title=f"{len(comments)} comment match(es) for {text!r} in {where}",
                 )
             )
-        if matches.memory or "memory" in self.kind:
+        if memory or "memory" in self.kind:
             console.print(
                 notes_table(
-                    matches.memory,
-                    title=f"{len(matches.memory)} note match(es) for {text!r} in {where}",
+                    memory,
+                    title=f"{len(memory)} note match(es) for {text!r} in {where}",
                     wide=matches.project is None
-                    or any(n.project != matches.project for n in matches.memory),
+                    or any(n.project != matches.project for n in memory),
                     computer=self.connection.computer,
                 )
             )
+        if matches.next_cursor is not None:
+            note(f"Next page: --cursor {matches.next_cursor}")
         return 0
 
 
@@ -1315,11 +1317,13 @@ class Assigned(Command):
         default=None, type=str, help="Assignment prefix; omit for your principal"
     )
     limit: int = argclass.Argument(default=50, type=int, help="Maximum tasks to return")
-    offset: int = argclass.Argument(default=0, type=int, help="Skip this many matching tasks")
+    cursor: str | None = argclass.Argument(
+        default=None, type=str, help="Cursor of the next page, as the previous page printed it"
+    )
 
     async def __call__(self) -> int:
         result = await self.connection.call(
-            Tasks, "task_assigned", prefix=self.prefix, limit=self.limit, offset=self.offset
+            Tasks, "task_assigned", prefix=self.prefix, limit=self.limit, cursor=self.cursor
         )
         console.print(
             tasks_table(
@@ -1328,6 +1332,8 @@ class Assigned(Command):
                 wide=True,
             )
         )
+        if result.next_cursor is not None:
+            note(f"Next page: --cursor {result.next_cursor}")
         return 0
 
 

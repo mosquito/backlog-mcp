@@ -7,6 +7,7 @@ from aiohttp_tiny_mcp.client.base import BaseClient
 from aiohttp_tiny_mcp.protocol.models import CallToolResult, TextContent, TextResourceContents
 from aiohttp_tiny_mcp.testing import connect
 from helpers import External, mutate
+from searching import search_call
 
 from backlog_mcp import backlog as scope
 from backlog_mcp import server as operations
@@ -249,9 +250,20 @@ async def test_task_filters_pagination_and_global_scope(client: BaseClient) -> N
     other = await call(client, "project_save", root="../other")
     remote = await call(client, "task_add", title="Remote", project=other["slug"])
 
-    listed = await call(client, "task_list", limit=1, offset=1)
+    first = await call(client, "task_list", limit=1)
+    assert first["count"] == 3
+    assert [item["id"] for item in first["items"]] == [urgent["id"]]
+    listed = await call(client, "task_list", limit=1, cursor=first["nextCursor"])
     assert listed["count"] == 3
     assert [item["id"] for item in listed["items"]] == [high["id"]]
+    last = await call(client, "task_list", limit=1, cursor=listed["nextCursor"])
+    assert [item["id"] for item in last["items"]] == [low["id"]]
+    assert last["nextCursor"] is None
+    assert [item["id"] async for item in client.iter_tool("task_list", {"limit": 2})] == [
+        urgent["id"],
+        high["id"],
+        low["id"],
+    ]
     tagged = await call(client, "task_list", tag="api")
     assert [item["id"] for item in tagged["items"]] == [urgent["id"], high["id"]]
     filtered = await call(client, "task_list", priority="low")
@@ -259,6 +271,48 @@ async def test_task_filters_pagination_and_global_scope(client: BaseClient) -> N
     assert (await call(client, "task_list", all_projects=True))["count"] == 4
     scoped = await call(client, "task_list", project="../other/nested")
     assert [item["id"] for item in scoped["items"]] == [remote["id"]]
+
+
+async def test_listings_are_paged(client: BaseClient, backlog: Backlog) -> None:
+    for number in range(3):
+        (backlog.cwd.parent / f"paged-{number}").mkdir()
+        await call(client, "project_save", root=f"../paged-{number}")
+        await call(client, "memory_save", title=f"Entry {number}", body="Text")
+    for tool, arguments in (
+        ("project_list", {}),
+        ("memory_list", {}),
+        ("memory_list", {"full": True}),
+    ):
+        everything = await call(client, tool, **arguments)
+        assert everything["count"] == len(everything["items"]) >= 3
+        assert everything["nextCursor"] is None
+        first = await call(client, tool, limit=2, **arguments)
+        assert first["count"] == everything["count"] and len(first["items"]) == 2
+        paged = [item async for item in client.iter_tool(tool, {"limit": 2, **arguments})]
+        assert [item["id"] for item in paged] == [item["id"] for item in everything["items"]]
+        assert ("body" in paged[0]) == bool(arguments.get("full")) or tool == "project_list"
+
+
+@pytest.mark.parametrize(
+    "tool", ["task_list", "task_assigned", "memory_list", "project_list", "search"]
+)
+@pytest.mark.parametrize("cursor", ["", "offset", "b2Zmc2V0Oi0x", "b2Zmc2V0OngK"])
+async def test_an_invalid_cursor_is_rejected(client: BaseClient, tool: str, cursor: str) -> None:
+    arguments = {"query": ["anything"]} if tool == "search" else {}
+    result = await client.call_tool(tool, {**arguments, "cursor": cursor})
+    assert isinstance(result, CallToolResult) and result.is_error
+    assert isinstance(result.content[0], TextContent)
+    assert "Invalid cursor" in result.content[0].text
+
+
+async def test_paged_tools_are_declared(client: BaseClient) -> None:
+    tools = {tool.name: tool for tool in await client.list_tools()}
+    for name in ("task_list", "task_assigned", "memory_list", "project_list", "search"):
+        assert "nextCursor" in tools[name].description, name
+        assert "cursor" in tools[name].input_schema["properties"], name
+        assert "offset" not in tools[name].input_schema["properties"], name
+        assert registry.tools[name].paged, name
+    assert not registry.tools["task_comment_list"].paged
 
 
 async def test_task_list_is_compact_unless_full_requested(client: BaseClient) -> None:
@@ -311,18 +365,18 @@ async def test_search_prefixes_closed_tasks_and_updated_index(client: BaseClient
     )
     other = await call(client, "project_save", root="../other")
     await call(client, "task_add", title="Authentication service", project=other["slug"])
-    found = await call(client, "search", query=['"auth"* "serv"*'])
+    found = await search_call(client, query=['"auth"* "serv"*'])
     assert [item["id"] for item in found["tasks"]] == [task["id"]]
-    assert (await call(client, "search", query=['"token" "secur"*']))["count"] == 1
-    assert (await call(client, "search", query=['"auth"*'], status=["todo"]))["count"] == 0
-    assert (await call(client, "search", query=['"auth"*'], all_projects=True))["count"] == 2
+    assert (await search_call(client, query=['"token" "secur"*']))["count"] == 1
+    assert (await search_call(client, query=['"auth"*'], status=["todo"]))["count"] == 0
+    assert (await search_call(client, query=['"auth"*'], all_projects=True))["count"] == 2
     malformed = await client.call_tool("search", {"query": ['" OR *']})
     assert malformed.is_error
     assert "Invalid text search expression" in str(malformed.content)
 
     await call(client, "task_update", id=task["id"], title="Login", body="", tags=[])
-    assert (await call(client, "search", query=['"auth"*'], min_score=1))["count"] == 0
-    assert (await call(client, "search", query=['"login"']))["count"] == 1
+    assert (await search_call(client, query=['"auth"*'], min_score=1))["count"] == 0
+    assert (await search_call(client, query=['"login"']))["count"] == 1
 
 
 async def test_task_body_updates_replace_description(client: BaseClient) -> None:
@@ -494,7 +548,7 @@ async def test_missing_objects_return_errors(
     assert (await call(client, "project_list"))["count"] == 0
 
 
-@pytest.mark.parametrize("arguments", [{"limit": 0}, {"limit": 501}, {"offset": -1}])
+@pytest.mark.parametrize("arguments", [{"limit": 0}, {"limit": 501}, {"cursor": "offset"}])
 async def test_invalid_pagination_is_rejected(
     client: BaseClient, arguments: dict[str, int]
 ) -> None:
@@ -525,9 +579,7 @@ async def test_delete_asks_only_across_projects(
             await operations.read_note(await backlog.open(), backlog.actor, saved["id"]) is None
         ) is expected
         if expected:
-            assert (await call(client, "search", query=["candidate"], all_projects=True))[
-                "count"
-            ] == 0
+            assert (await search_call(client, query=["candidate"], all_projects=True))["count"] == 0
 
 
 async def test_delete_without_elicitation(client: BaseClient, backlog: Backlog) -> None:
@@ -597,18 +649,26 @@ async def test_search_covers_tasks_and_notes_together(client: BaseClient) -> Non
     saved = await call(client, "memory_save", title="dev vm", body="host: vm-3.internal")
     await call(client, "memory_save", title="staging", body="https://staging.example")
 
-    found = await call(client, "search", query=['" vm"'], limit=1)
-    assert found["count"] == 2
-    assert [item["id"] for item in found["tasks"]] == [task["id"]]
-    assert [item["id"] for item in found["memory"]] == [saved["id"]]
+    found = await search_call(client, query=['" vm"'])
+    assert found["count"] == 2 and found["nextCursor"] is None
+    assert [(item["kind"], item["id"]) for item in found["items"]] == [
+        ("task", task["id"]),
+        ("memory", saved["id"]),
+    ]
     #: The excerpt marks the hit, and the id is what a task body links to as `note #id`.
     assert "[ vm]" in found["memory"][0]["snippet"]
-    assert (await call(client, "search", query=["vm"], status=["todo"]))["tasks"] == []
-    assert (await call(client, "search", query=["staging"]))["memory"][0]["title"] == "staging"
-    assert (await call(client, "search", query=["nothing here"], min_score=1))["count"] == 0
+    # One page holds `limit` matches of all kinds; the cursor reads the next page.
+    first = await search_call(client, query=['" vm"'], limit=1)
+    assert [item["id"] for item in first["tasks"]] == [task["id"]] and first["memory"] == []
+    second = await search_call(client, query=['" vm"'], limit=1, cursor=first["nextCursor"])
+    assert [item["id"] for item in second["memory"]] == [saved["id"]] and second["tasks"] == []
+    assert second["nextCursor"] is None
+    assert (await search_call(client, query=["vm"], status=["todo"]))["tasks"] == []
+    assert (await search_call(client, query=["staging"]))["memory"][0]["title"] == "staging"
+    assert (await search_call(client, query=["nothing here"], min_score=1))["count"] == 0
 
     await call(client, "memory_append", id=saved["id"], text="port 2222")
-    assert (await call(client, "search", query=['"port"']))["memory"][0]["id"] == saved["id"]
+    assert (await search_call(client, query=['"port"']))["memory"][0]["id"] == saved["id"]
 
 
 async def test_shared_notes_stay_in_their_project(client: BaseClient) -> None:
@@ -622,7 +682,7 @@ async def test_shared_notes_stay_in_their_project(client: BaseClient) -> None:
     assert listed["items"] == []
     assert (await client.call_tool("memory_get", {"title": "staging"})).is_error
     assert (await call(client, "memory_get", id=theirs["id"]))["project"] == other["full_name"]
-    assert (await call(client, "search", query=['"theirs"']))["count"] == 0
+    assert (await search_call(client, query=['"theirs"']))["count"] == 0
 
     #: Saving by title from here creates a local note; the shared note of the other project stays.
     mine = await call(client, "memory_save", title="staging", body="mine")
@@ -632,7 +692,7 @@ async def test_shared_notes_stay_in_their_project(client: BaseClient) -> None:
     assert (await call(client, "memory_list", shared=True))["count"] == 0
     assert (await call(client, "memory_list", shared=False))["count"] == 1
     assert (await call(client, "memory_list", all_projects=True))["count"] == 3
-    assert (await call(client, "search", query=['"theirs"'], all_projects=True, min_score=1))[
+    assert (await search_call(client, query=['"theirs"'], all_projects=True, min_score=1))[
         "count"
     ] == 2
 
@@ -696,9 +756,7 @@ async def test_note_delete_asks_only_across_projects(
             await operations.read_note(await backlog.open(), backlog.actor, saved["id"]) is None
         ) is expected
         if expected:
-            assert (await call(client, "search", query=["candidate"], all_projects=True))[
-                "count"
-            ] == 0
+            assert (await search_call(client, query=["candidate"], all_projects=True))["count"] == 0
 
 
 @pytest.mark.parametrize("adapter", ["2025-11-25", "2026-07-28"])
@@ -758,7 +816,7 @@ async def test_project_delete_takes_the_whole_board(backlog: Backlog) -> None:
         assert (
             await operations.read_note(await backlog.open(), backlog.actor, private["id"]) is None
         )
-        assert (await call(client, "search", query=["Doomed"], all_projects=True))["count"] == 0
+        assert (await search_call(client, query=["Doomed"], all_projects=True))["count"] == 0
         #: The directory still decides.
         assert (await backlog.scope())[1].value == "directory"
         #: The directory is free again: registering it makes a new project.
@@ -787,20 +845,26 @@ async def test_search_separates_quoted_text_and_vector_matches(client: BaseClien
     lexical = await call(client, "task_add", title="Password rotation", body="Rotate password")
     semantic = await call(client, "task_add", title="Сбросить пароль")
     note = await call(client, "memory_save", title="Password policy", body="Change password")
-    result = await call(client, "search", query=["password"])
+    result = await search_call(client, query=["password"])
     assert [item["id"] for item in result["tasks"]] == [lexical["id"], semantic["id"]]
     assert len({item["id"] for item in result["tasks"]}) == 2
     assert all(item["match"] == "semantic" for item in result["tasks"])
     assert result["tasks"][1]["score"] > 0
     assert result["tasks"][1]["snippet"] is None
     assert [item["id"] for item in result["memory"]] == [note["id"]]
-    strict = await call(client, "search", query=['"passw"*'], min_score=1)
+    strict = await search_call(client, query=['"passw"*'], min_score=1)
     assert [item["id"] for item in strict["tasks"]] == [lexical["id"]]
     assert strict["tasks"][0]["score"] is None
     assert [item["id"] for item in strict["memory"]] == [note["id"]]
-    limited = await call(client, "search", query=["password"], limit=1)
-    assert [item["id"] for item in limited["tasks"]] == [lexical["id"]]
-    assert [item["id"] for item in limited["memory"]] == [note["id"]]
+    # Semantic matches of all kinds are in one list, the best score first.
+    scores = [item["score"] for item in result["items"]]
+    assert scores == sorted(scores, reverse=True)
+    limited = await search_call(client, query=["password"], limit=1)
+    assert [item["id"] for item in limited["items"]] == [result["items"][0]["id"]]
+    paged = [item async for item in client.iter_tool("search", {"query": ["password"], "limit": 1})]
+    assert [(item["kind"], item["id"]) for item in paged] == [
+        (item["kind"], item["id"]) for item in result["items"]
+    ]
 
 
 def asked(result: object) -> bool:
@@ -1000,8 +1064,8 @@ async def test_closed_timestamps_round_only_in_public_output(
         assert [item["id"] for item in listed["items"]] == [t["id"] for t in reversed(tasks)]
         for item in listed["items"]:
             assert type(item["closed_at"]) is int and item["closed_at"] == 1700000001
-    found = await call(
-        client, "search", query=["Fractional closure"], status=["done"], kinds=["tasks"]
+    found = await search_call(
+        client, query=["Fractional closure"], status=["done"], kinds=["tasks"]
     )
     assert len(found["tasks"]) == 2
     for item in found["tasks"]:

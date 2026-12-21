@@ -118,6 +118,17 @@ class Connection:
             value = json.loads(text)
         return model.model_validate(value)
 
+    async def projects(self, **arguments: Any) -> list[ProjectOut]:
+        """Read every page of `project_list`."""
+        found: list[ProjectOut] = []
+        cursor: str | None = None
+        while True:
+            page = await self.call(Projects, "project_list", limit=500, cursor=cursor, **arguments)
+            found.extend(page.items)
+            cursor = page.next_cursor
+            if cursor is None:
+                return found
+
     async def board(self, project: str | None = None) -> ProjectBoard:
         reference = project or self.project
         if reference is None:
@@ -202,20 +213,20 @@ async def bind_directory(connection: Connection, register: Registrar) -> Project
     root = connection.root
     if not root.is_dir():
         raise ToolError(f"no such directory: {root}")
-    projects = await connection.call(Projects, "project_list", archived=True)
-    project = directory_project(connection.computer, root, projects.items)
+    projects = await connection.projects(archived=True)
+    project = directory_project(connection.computer, root, projects)
     if project is None:
         directory = checkout_root(root)
-        known = await connection.call(Projects, "project_list", archived=True, all_computers=True)
-        chosen = register(connection.computer, directory, known.items)
+        known = await connection.projects(archived=True, all_computers=True)
+        chosen = register(connection.computer, directory, known)
         directory = chosen.root or directory
         computer = chosen.computer or connection.computer
         if computer != connection.computer or directory != root:
             assert connection.relocate is not None
             await connection.relocate(computer, directory)
         # The edited location can already belong to a project. Check the server again.
-        projects = await connection.call(Projects, "project_list", archived=True)
-        project = directory_project(computer, directory, projects.items)
+        projects = await connection.projects(archived=True)
+        project = directory_project(computer, directory, projects)
         if project is None:
             project = await connection.call(
                 ProjectOut,
