@@ -25,6 +25,19 @@
 {{- $value -}}
 {{- end }}
 
+{{/* Render a number only when it is more than zero. */}}
+{{- define "backlog-mcp.positiveNumber" -}}
+{{- $value := index . 0 -}}
+{{- $field := index . 1 -}}
+{{- if not (or (kindIs "float64" $value) (kindIs "int64" $value) (kindIs "int" $value)) -}}
+{{- fail (printf "%s must be a number" $field) -}}
+{{- end -}}
+{{- if le (float64 $value) 0.0 -}}
+{{- fail (printf "%s must be more than 0" $field) -}}
+{{- end -}}
+{{- $value -}}
+{{- end }}
+
 {{/* Reject legacy annotations that can weaken the fixed container profiles. */}}
 {{- define "backlog-mcp.validatePodAnnotations" -}}
 {{- range $key, $_ := . -}}

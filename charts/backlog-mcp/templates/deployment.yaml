@@ -53,6 +53,10 @@ spec:
             - name: BACKLOG_MCP_HTTP_TRUST_PROXY
               value: "true"
 {{- end }}
+            - name: BACKLOG_MCP_CODE_MODE_TIMEOUT
+              value: {{ include "backlog-mcp.positiveNumber" (list .Values.codeMode.timeout "codeMode.timeout") | quote }}
+            - name: BACKLOG_MCP_CODE_MODE_MAX_CALLS
+              value: {{ include "backlog-mcp.intRange" (list .Values.codeMode.maxCalls "codeMode.maxCalls" 1 2147483647) | quote }}
 {{- if $postgres }}
             - name: BACKLOG_MCP_DATABASE
               valueFrom:
