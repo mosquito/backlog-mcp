@@ -1,6 +1,6 @@
 [project]
 name = "backlog-tiny-mcp"
-version = "0.42.2"
+version = "0.43.0"
 description = "A project backlog over MCP: projects scoped to directories, tasks scoped to projects"
 readme = "README.md"
 authors = [
@@ -8,7 +8,7 @@ authors = [
 ]
 requires-python = ">=3.14"
 dependencies = [
-    "aiohttp-tiny-mcp[jwt,skills,monty]~=0.13.1",
+    "aiohttp-tiny-mcp[jwt,skills,monty]~=0.14.3",
     "aiosql>=15.0",
     "aiosqlite>=0.21.0",
     "argclass>=1.11.0",
