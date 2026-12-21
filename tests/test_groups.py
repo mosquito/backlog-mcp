@@ -288,7 +288,7 @@ async def test_group_owned_projects_over_mcp(backlog: Backlog) -> None:
         # Move an existing project with history into the group.
         mine = await call(alice, "project_save", root="", name="Mine")
         task = await call(alice, "task_add", project=mine["full_name"], title="Keep me")
-        await call(alice, "task_comment_add", task_id=task["id"], body="A comment")
+        await call(alice, "task_comment_add", task=task["id"], body="A comment")
         note = await call(
             alice, "memory_save", project=mine["full_name"], title="Kept", body="x", shared=True
         )
@@ -298,9 +298,9 @@ async def test_group_owned_projects_over_mcp(backlog: Backlog) -> None:
         )
         moved = await call(alice, "project_save", project=mine["full_name"], owner="team")
         assert (moved["id"], moved["full_name"]) == (mine["id"], "team/mine")
-        assert (await call(bob, "task_get", id=task["id"]))["project"] == "team/mine"
-        assert (await call(bob, "memory_get", id=note["id"]))["title"] == "Kept"
-        assert len((await call(bob, "task_comment_list", task_id=task["id"]))["items"]) >= 1
+        assert (await call(bob, "task_get", task=task["id"]))["project"] == "team/mine"
+        assert (await call(bob, "memory_get", memory=note["id"]))["title"] == "Kept"
+        assert len((await call(bob, "task_comment_list", task=task["id"]))["items"]) >= 1
         # The old full name disappears.
         assert "alice/mine" in await refused(alice, "project_board", project="alice/mine")
         # alice has no direct owner row now: out of the group, she loses the project.
@@ -393,7 +393,7 @@ async def test_a_project_owner_gives_a_project_to_another_user(backlog: Backlog)
         moved = await call(alice, "project_save", project=project["full_name"], owner="bob")
         assert (moved["id"], moved["full_name"]) == (project["id"], "bob/handover")
         # bob owns it and sees the task; alice stays an editor; carol keeps her share.
-        assert (await call(bob, "task_get", id=task["id"]))["project"] == "bob/handover"
+        assert (await call(bob, "task_get", task=task["id"]))["project"] == "bob/handover"
         members = await call(bob, "project_members", project="bob/handover")
         assert sorted((m["handle"], m["role"]) for m in members["items"]) == [
             ("alice", "editor"),

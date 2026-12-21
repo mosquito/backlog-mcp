@@ -610,7 +610,7 @@ async def test_writers_queue_notes_comments_and_history(
 
     monkeypatch.setattr(embeddings.encoder, "encode", encode)
     await operations.task_update(
-        operations.UpdateTask(id=task.id, status=Status.DOING),
+        operations.UpdateTask(task=task.id, status=Status.DOING),
         backlog,
         connection,
         backlog.transaction,
@@ -622,7 +622,7 @@ async def test_writers_queue_notes_comments_and_history(
         backlog.transaction,
     )
     comment = await operations.task_comment_add(
-        operations.AddComment(task_id=task.id, body="Progress"),
+        operations.AddComment(task=task.id, body="Progress"),
         backlog,
         connection,
         backlog.transaction,
@@ -644,7 +644,7 @@ async def test_writers_queue_notes_comments_and_history(
     assert note.id in indexes[1].ids
     # Delete through the writer, after the note has reached the index.
     await operations.memory_delete(
-        operations.NoteId(id=note.id), None, backlog, connection, backlog.transaction
+        operations.NoteId(memory=note.id), None, backlog, connection, backlog.transaction
     )
     await indexer.refresh()
     assert note.id not in indexer.states[backlog.principal].indexes[1].ids

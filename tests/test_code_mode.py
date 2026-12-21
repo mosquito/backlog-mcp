@@ -47,7 +47,7 @@ PEEK = """
 import tools
 
 try:
-    found = await tools.task_get(id=TASK)
+    found = await tools.task_get(task=TASK)
     outcome = {"title": found["title"]}
 except ToolError as error:
     outcome = {"refused": str(error)}

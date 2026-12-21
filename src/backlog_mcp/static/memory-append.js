@@ -24,7 +24,7 @@ export async function appendNote(note, { call, refresh, principal }) {
     content: [field("Addition", text), count],
     action: "Append",
     onSubmit: async () => {
-      await call("memory_append", { id: note.id, text: text.value });
+      await call("memory_append", { memory: note.id, text: text.value });
       try {
         localStorage.removeItem(key);
       } catch {}

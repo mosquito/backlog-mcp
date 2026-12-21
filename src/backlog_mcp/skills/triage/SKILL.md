@@ -62,7 +62,7 @@ them, reads the ones that need detail and returns only the fields that you need.
 - Blocked on something outside the task: set `status="blocked"` and explain the blocker with `task_comment_add`.
 - Being worked on now: set `status="doing"`, one task at a time.
 
-Use `task_comment_add(task_id, body)` for progress, review feedback, findings, questions,
+Use `task_comment_add(task, body)` for progress, review feedback, findings, questions,
 suggestions, verification, and proposed requirement changes. The body is the agreed task
 definition. Use `task_update(body=...)` only on an explicit user request or to reflect
 explicitly agreed requirements that make it incorrect or outdated. Add a separate comment

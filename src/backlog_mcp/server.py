@@ -24,7 +24,6 @@ from aiohttp_tiny_mcp import (
     elicit,
 )
 from aiohttp_tiny_mcp.monty import CodeMode, Limits
-from aiohttp_tiny_mcp.monty.runtime import Runtime
 from aiohttp_tiny_mcp.protocol.models import CompleteParams, TextResourceContents
 from aiohttp_tiny_mcp.storage.hub import NOTIFICATIONS, topic
 from pydantic import BaseModel, Field, field_serializer
@@ -205,6 +204,9 @@ def persistent_registry(
         page_size=registry.page_size,
         icons=ICONS,
         website_url=WEBSITE,
+        # Each extension attaches to this registry. A suspended Code Mode program then waits
+        # in the session store of the application, so each node can resume it.
+        extensions=(embeddings.extension, code_mode, events, skills.extension),
     )
     configured.tools = registry.tools
     configured.resources_fixed = registry.resources_fixed
@@ -212,19 +214,6 @@ def persistent_registry(
     configured.prompts = registry.prompts
     configured.completer = registry.completer
     configured.providers = registry.providers
-    configured.extensions = registry.extensions
-    # A suspended program waits in the session store, so each node can resume it.
-    attached = registry.code_mode
-    assert attached is not None, "the CodeMode extension is installed above"
-    limits = code_mode.limits
-    configured.code_mode = Runtime(
-        limits.max_processes,
-        limits.timeout,
-        attached.addresses,
-        configured.request_state,
-        pool=code_mode.pool,
-        pool_owner=code_mode.pool_owner,
-    )
     return configured, storage
 
 
@@ -982,7 +971,7 @@ class ListTasks(BaseModel):
 
 
 class TaskId(BaseModel):
-    id: int
+    task: int = Field(description="Task id.")
 
 
 class ClaimTask(BaseModel):
@@ -1029,18 +1018,18 @@ class LinkTask(UnlinkTask):
 
 
 class AddComment(BaseModel):
-    task_id: int
+    task: int = Field(description="Task id.")
     body: Text = Field(
         min_length=1, description="New Markdown comment. Does not change the task description."
     )
 
 
 class ListComments(BaseModel):
-    task_id: int
+    task: int = Field(description="Task id.")
 
 
 class UpdateTask(BaseModel):
-    id: int = Field(description="Task id to update.")
+    task: int = Field(description="Task id to update.")
     title: str | None = Field(default=None, description="Updated task title.")
     body: Text | None = Field(
         default=None,
@@ -1058,7 +1047,7 @@ class UpdateTask(BaseModel):
     )
     priority: Priority | None = Field(default=None, description="Updated priority ranking.")
     tags: list[str] | None = Field(default=None, description="Replaces the whole tag list.")
-    expected_assigned: NullableAssignment = Field(
+    expected: NullableAssignment = Field(
         default=None,
         description="Compare assignment atomically before writing. Required for an edit claim.",
     )
@@ -1069,7 +1058,7 @@ class UpdateTask(BaseModel):
 
 
 class MoveTask(BaseModel):
-    id: int
+    task: int = Field(description="Task id.")
     project: str = Field(
         description="Destination project: owner/slug, unique short slug, #id, or explicit path."
     )
@@ -1107,8 +1096,8 @@ class SaveNote(BaseModel):
             "Title saves default to personal. ID updates keep visibility when omitted."
         ),
     )
-    id: int | None = Field(
-        default=None, description="Change this memory entry, whatever its title."
+    memory: int | None = Field(
+        default=None, description="Id of the memory entry to change, whatever its title."
     )
     project: str | None = Field(
         default=None,
@@ -1129,7 +1118,7 @@ class AppendNote(BaseModel):
             f"The whole memory entry must stay within {NOTE_LIMIT} characters."
         ),
     )
-    id: int | None = Field(default=None, description="The memory entry to extend.")
+    memory: int | None = Field(default=None, description="Id of the memory entry to extend.")
     title: str | None = Field(default=None, description="Its title instead, in `project`.")
     project: str | None = Field(
         default=None,
@@ -1143,13 +1132,13 @@ class AppendNote(BaseModel):
 class NoteId(BaseModel):
     model_config = {"title": "MemoryId"}
 
-    id: int
+    memory: int = Field(description="Memory entry id.")
 
 
 class ReadNote(BaseModel):
     model_config = {"title": "ReadMemory"}
 
-    id: int | None = Field(
+    memory: int | None = Field(
         default=None,
         description="Memory entry id.",
     )
@@ -1527,9 +1516,9 @@ async def task_get(args: TaskId, backlog: Backlog, connection: Connection) -> Ta
     Links to tasks you cannot access are omitted.
     To read several tasks, prefer one code_mode program when that tool is listed.
     Read backlog://guide/tasks for rules."""
-    task = await read_task(connection, backlog.actor, args.id)
+    task = await read_task(connection, backlog.actor, args.task)
     if task is None:
-        raise LookupError(f"no task #{args.id}")
+        raise LookupError(f"no task #{args.task}")
     return await task_details(task, backlog)
 
 
@@ -1575,7 +1564,7 @@ async def task_claim(
 
     temporary=true saves the previous assignment for exclusive UI editing. restore=true
     with assigned=null restores it; only that claimant may restore. Writes require the edit
-    marker as expected_assigned. Ordinary CAS reassignment invalidates a temporary claim."""
+    marker as expected. Ordinary CAS reassignment invalidates a temporary claim."""
     async with transaction:
         task, updated = await claim_task(
             connection,
@@ -1655,9 +1644,9 @@ async def task_comment_add(
     Follow the project's preferred_language. Repeated calls create separate comments.
     """
     async with transaction:
-        comment = await add_comment(connection, backlog.actor, args.task_id, args.body)
+        comment = await add_comment(connection, backlog.actor, args.task, args.body)
     embeddings.enqueue(backlog, comment)
-    task = await read_task(connection, backlog.actor, args.task_id)
+    task = await read_task(connection, backlog.actor, args.task)
     assert task is not None
     await changed(task_event(task, Action.UPDATED, computer=backlog.computer))
     return comment_out(comment)
@@ -1673,9 +1662,9 @@ async def task_comment_list(
 ) -> Comments:
     """Read comments and history in creation-time order, with id as a stable tie-breaker.
     Read backlog://guide/tasks for rules."""
-    task = await read_task(connection, backlog.actor, args.task_id)
+    task = await read_task(connection, backlog.actor, args.task)
     if task is None:
-        raise LookupError(f"no task #{args.task_id}")
+        raise LookupError(f"no task #{args.task}")
     details = await task_details(task, backlog)
     return Comments(
         principal=backlog.principal,
@@ -1699,7 +1688,7 @@ async def task_update(
     and unapproved requirement changes. Do not put these in body edits.
     Status transitions create separate history entries.
     Mark active work doing and completed work done or cancelled.
-    Closing stamps the closing time; reopening clears it. expected_assigned, when supplied,
+    Closing stamps the closing time; reopening clears it. expected, when supplied,
     is compared under the writer lock. An active temporary edit claim requires that marker.
     release_edit=true restores its previous assignment in the same transaction.
     Waiting for another task is a depends_on link, not blocked status. Use blocked for external
@@ -1709,32 +1698,30 @@ async def task_update(
         task = await update_task(
             connection,
             backlog.actor,
-            args.id,
+            args.task,
             title=args.title,
             body=args.body,
             status=args.status,
             priority=args.priority,
             tags=args.tags,
-            expected_assigned=args.expected_assigned
-            if "expected_assigned" in args.model_fields_set
-            else Unset.VALUE,
+            expected_assigned=args.expected if "expected" in args.model_fields_set else Unset.VALUE,
         )
         if args.release_edit:
-            if "expected_assigned" not in args.model_fields_set:
-                raise ValueError("release_edit requires expected_assigned")
+            if "expected" not in args.model_fields_set:
+                raise ValueError("release_edit requires expected")
             task, _ = await claim_task(
                 connection,
                 backlog.actor,
-                args.id,
-                expected=args.expected_assigned,
+                args.task,
+                expected=args.expected,
                 assigned=None,
                 restore=True,
             )
         comments = await read_comments(
-            connection, backlog.actor, task_id=args.id, status=list(Status), limit=-1
+            connection, backlog.actor, task_id=args.task, status=list(Status), limit=-1
         )
     if task is None:
-        raise LookupError(f"no task #{args.id}")
+        raise LookupError(f"no task #{args.task}")
     embeddings.enqueue(backlog, task, *comments)
     await changed(task_event(task, Action.UPDATED, computer=backlog.computer))
     if args.title is not None or args.status is not None:
@@ -1749,15 +1736,15 @@ async def task_move(
     """Move a task to another project board and record the move in its history.
     Read backlog://guide/tasks for rules."""
     project = await backlog.lookup(args.project)
-    existing = await read_task(connection, backlog.actor, args.id)
+    existing = await read_task(connection, backlog.actor, args.task)
     if existing is None:
-        raise LookupError(f"no task #{args.id}")
+        raise LookupError(f"no task #{args.task}")
     if existing.project_id == project.id:
         return task_out(existing)
     async with transaction:
-        task = await update_task(connection, backlog.actor, args.id, project_id=project.id)
+        task = await update_task(connection, backlog.actor, args.task, project_id=project.id)
         comments = await read_comments(
-            connection, backlog.actor, task_id=args.id, status=list(Status), limit=-1
+            connection, backlog.actor, task_id=args.task, status=list(Status), limit=-1
         )
     assert task is not None
     embeddings.enqueue(backlog, task, *comments)
@@ -1833,9 +1820,9 @@ async def task_delete(
 
     Keeps history intact and allows recovery. Works across projects without confirmation.
     Read backlog://guide/tasks for rules."""
-    task = await read_task(connection, backlog.actor, args.id)
+    task = await read_task(connection, backlog.actor, args.task)
     if task is None:
-        raise LookupError(f"no task #{args.id}")
+        raise LookupError(f"no task #{args.task}")
     if task.status != Status.DELETED:
         async with transaction:
             gone = await update_task(connection, backlog.actor, task.id, status=Status.DELETED)
@@ -1849,7 +1836,7 @@ async def task_delete(
     return Deleted(
         principal=backlog.principal,
         computer=backlog.computer,
-        id=args.id,
+        id=args.task,
         title=task.title,
         deleted=True,
     )
@@ -1871,9 +1858,9 @@ async def memory_save(
     history.
     Do not store task status, progress or code snapshots; use tasks and comments.
     Body replaces the whole body, at most 1024 characters. See backlog://guide/memory."""
-    if args.create_only and args.id is not None:
+    if args.create_only and args.memory is not None:
         raise ValueError("create_only cannot be used with id")
-    if args.id is None:
+    if args.memory is None:
         if not args.title:
             raise ValueError("a new note needs a title")
         project = await backlog.resolve(args.project)
@@ -1900,13 +1887,13 @@ async def memory_save(
             return note_out(saved)
         if args.create_only:
             raise ValueError("a note with this title already exists; choose another title")
-        args.id = existing.id
-    previous = await read_note(connection, backlog.actor, args.id)
+        args.memory = existing.id
+    previous = await read_note(connection, backlog.actor, args.memory)
     async with transaction:
         updated = await update_note(
             connection,
             backlog.actor,
-            args.id,
+            args.memory,
             title=args.title,
             body=args.body,
             tags=args.tags,
@@ -1914,7 +1901,7 @@ async def memory_save(
             global_scope=args.global_scope,
         )
     if updated is None:
-        raise LookupError(f"no note #{args.id}")
+        raise LookupError(f"no note #{args.memory}")
     embeddings.enqueue(backlog, updated)
     if previous and previous.shared and not updated.shared:
         await changed(note_event(previous, Action.DELETED, computer=backlog.computer))
@@ -1931,7 +1918,7 @@ async def memory_append(
 ) -> NoteOut:
     """Add a new related fact to an entry. To correct or update existing content, use memory_save.
     See backlog://guide/memory."""
-    found = await note_of(backlog, args.id, args.title, args.project)
+    found = await note_of(backlog, args.memory, args.title, args.project)
     async with transaction:
         updated = await append_note(connection, backlog.actor, found.id, args.text)
     if updated is None:
@@ -1945,7 +1932,7 @@ async def memory_append(
 
 
 class MemorySharing(BaseModel):
-    id: int = Field(description="Memory entry id.")
+    memory: int = Field(description="Memory entry id.")
     shared: bool = Field(
         description="Project members can read it; false limits it to the entry author."
     )
@@ -1967,7 +1954,7 @@ async def memory_sharing(
     Only the entry author can make a shared entry personal.
     See backlog://guide/memory."""
     saved: NoteOut = await memory_save(
-        SaveNote(id=args.id, shared=args.shared, global_scope=args.global_scope),
+        SaveNote(memory=args.memory, shared=args.shared, global_scope=args.global_scope),
         backlog,
         connection,
         transaction,
@@ -1986,7 +1973,7 @@ async def memory_get(args: ReadNote, backlog: Backlog) -> NoteOut:
     precedence within each scope. Read entries relevant to the current work.
     To read several entries, prefer one code_mode program when that tool is listed.
     See backlog://guide/memory."""
-    return note_out(await note_of(backlog, args.id, args.title, args.project))
+    return note_out(await note_of(backlog, args.memory, args.title, args.project))
 
 
 @registry.tool(
@@ -2053,13 +2040,13 @@ async def memory_delete(
     connection's project scope are deleted immediately. Other entries require user confirmation;
     clients without elicitation are refused.
     Read backlog://guide/memory for rules."""
-    found = await read_note(connection, backlog.actor, args.id)
+    found = await read_note(connection, backlog.actor, args.memory)
     if found is None:
-        raise LookupError(f"no note #{args.id}")
+        raise LookupError(f"no note #{args.memory}")
     if refusal := await confirm_cross_project_delete(found, ex, backlog):
         return refusal
     async with transaction:
-        deleted = await delete_note(connection, backlog.actor, args.id)
+        deleted = await delete_note(connection, backlog.actor, args.memory)
     embeddings.enqueue(backlog, found, deleted=True)
     await changed(
         note_event(found, Action.DELETED, computer=backlog.computer),
@@ -2068,7 +2055,7 @@ async def memory_delete(
     return Deleted(
         principal=backlog.principal,
         computer=backlog.computer,
-        id=args.id,
+        id=args.memory,
         title=found.title,
         deleted=deleted,
     )
@@ -2709,9 +2696,7 @@ async def update_task(
     if lease is not None:
         principal = principal_label(actor.principal, actor.computer or hostname())
         if expected_assigned != lease["assigned"]:
-            raise ValueError(
-                f"Task is being edited by {lease['assigned']}; expected_assigned is required"
-            )
+            raise ValueError(f"Task is being edited by {lease['assigned']}; expected is required")
         if lease["assigned"].rsplit(":", 1)[0] != principal:
             raise PermissionError("Only the edit claimant can save this task")
     changes: dict[str, Any] = {}

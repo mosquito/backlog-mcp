@@ -219,25 +219,25 @@ async def test_task_close_and_reopen(client: BaseClient, closed_status: str) -> 
     assert task["status"] == "todo"
     assert task["priority"] == "normal"
     assert task["closed_at"] is None
-    closed = await call(client, "task_update", id=task["id"], status=closed_status)
+    closed = await call(client, "task_update", task=task["id"], status=closed_status)
     assert type(closed["closed_at"]) is int
     assert closed["body"] == "Details"
-    history = await call(client, "task_comment_list", task_id=task["id"])
+    history = await call(client, "task_comment_list", task=task["id"])
     assert history["items"][0]["body"] == f"Status changed: todo → {closed_status}"
     assert closed["tags"] == ["api"]
     assert (await call(client, "task_list"))["count"] == 0
     assert (await call(client, "task_list", status=[closed_status]))["items"][0]["id"] == task["id"]
 
     reopened = await call(
-        client, "task_update", id=task["id"], status="doing", body="", tags=[], priority="urgent"
+        client, "task_update", task=task["id"], status="doing", body="", tags=[], priority="urgent"
     )
     assert reopened["closed_at"] is None
     assert reopened["body"] == ""
-    history = await call(client, "task_comment_list", task_id=task["id"])
+    history = await call(client, "task_comment_list", task=task["id"])
     assert history["items"][-1]["body"] == f"Status changed: {closed_status} → doing"
     assert reopened["tags"] == []
     assert reopened["priority"] == "urgent"
-    details = await call(client, "task_get", id=task["id"])
+    details = await call(client, "task_get", task=task["id"])
     assert all(details[key] == value for key, value in reopened.items())
     assert len(details["comments"]) == 2
 
@@ -342,15 +342,15 @@ async def test_task_list_is_compact_unless_full_requested(client: BaseClient) ->
 async def test_move_preserves_task_and_changes_project_counts(client: BaseClient) -> None:
     task = await call(client, "task_add", title="Move me", body="Keep this", tags=["api"])
     other = await call(client, "project_save", root="../other")
-    moved = await call(client, "task_move", id=task["id"], project=other["slug"])
+    moved = await call(client, "task_move", task=task["id"], project=other["slug"])
     assert moved["project"] == other["full_name"]
     for field in ("id", "title", "status", "priority", "tags", "created_at"):
         assert moved[field] == task[field]
     assert (await call(client, "task_list"))["count"] == 0
     assert (await call(client, "task_list", project=other["slug"]))["count"] == 1
-    assert (await call(client, "task_get", id=task["id"]))["project"] == other["full_name"]
+    assert (await call(client, "task_get", task=task["id"]))["project"] == other["full_name"]
     assert moved["body"] == "Keep this"
-    history = await call(client, "task_comment_list", task_id=task["id"])
+    history = await call(client, "task_comment_list", task=task["id"])
     assert history["items"][0]["body"] == f"Moved: {task['project']} → {other['full_name']}"
 
 
@@ -374,30 +374,28 @@ async def test_search_prefixes_closed_tasks_and_updated_index(client: BaseClient
     assert malformed.is_error
     assert "Invalid text search expression" in str(malformed.content)
 
-    await call(client, "task_update", id=task["id"], title="Login", body="", tags=[])
+    await call(client, "task_update", task=task["id"], title="Login", body="", tags=[])
     assert (await search_call(client, query=['"auth"*'], min_score=1))["count"] == 0
     assert (await search_call(client, query=['"login"']))["count"] == 1
 
 
 async def test_task_body_updates_replace_description(client: BaseClient) -> None:
     task = await call(client, "task_add", title="Track progress", body="Initial scope")
-    comment = await call(
-        client, "task_comment_add", task_id=task["id"], body="Implemented step one"
-    )
-    updated = await call(client, "task_update", id=task["id"], body="Revised scope")
+    comment = await call(client, "task_comment_add", task=task["id"], body="Implemented step one")
+    updated = await call(client, "task_update", task=task["id"], body="Revised scope")
     assert updated["body"] == "Revised scope"
-    details = await call(client, "task_get", id=task["id"])
+    details = await call(client, "task_get", task=task["id"])
     assert details["comments"] == [comment]
-    assert (await call(client, "task_update", id=task["id"], body=""))["body"] == ""
-    assert (await call(client, "task_get", id=task["id"]))["comments"] == [comment]
+    assert (await call(client, "task_update", task=task["id"], body=""))["body"] == ""
+    assert (await call(client, "task_get", task=task["id"]))["comments"] == [comment]
 
 
 async def test_task_status_changes_create_separate_history(client: BaseClient) -> None:
     task = await call(client, "task_add", title="Track status")
-    updated = await call(client, "task_update", id=task["id"], status="doing")
+    updated = await call(client, "task_update", task=task["id"], status="doing")
     assert updated["body"] == ""
-    await call(client, "task_update", id=task["id"], status="doing")
-    history = await call(client, "task_comment_list", task_id=task["id"])
+    await call(client, "task_update", task=task["id"], status="doing")
+    history = await call(client, "task_comment_list", task=task["id"])
     assert history["count"] == 1
     assert history["items"][0]["body"] == "Status changed: todo → doing"
     assert history["items"][0]["kind"] == "status"
@@ -436,7 +434,7 @@ async def test_resources(client: BaseClient) -> None:
     task = await call(client, "task_add", title="Visible")
     await call(client, "task_add", title="Closed", status="done")
     assert await resource(client, f"backlog://tasks/{task['id']}") == await call(
-        client, "task_get", id=task["id"]
+        client, "task_get", task=task["id"]
     )
     assert [item["id"] for item in await resource(client, "backlog://tasks")] == [task["id"]]
     current = await resource(client, "backlog://project")
@@ -525,15 +523,15 @@ async def test_scoped_completions(client: BaseClient) -> None:
 @pytest.mark.parametrize(
     ("name", "arguments", "message"),
     [
-        ("task_get", {"id": 999}, "no task #999"),
-        ("task_comment_add", {"task_id": 999, "body": "Missing"}, "no task #999"),
-        ("task_comment_list", {"task_id": 999}, "no task #999"),
-        ("task_update", {"id": 999, "title": "Missing"}, "no task #999"),
-        ("task_delete", {"id": 999}, "no task #999"),
-        ("memory_get", {"id": 999}, "no note #999"),
-        ("memory_save", {"id": 999, "body": "Missing"}, "no note #999"),
-        ("memory_append", {"id": 999, "text": "Missing"}, "no note #999"),
-        ("memory_delete", {"id": 999}, "no note #999"),
+        ("task_get", {"task": 999}, "no task #999"),
+        ("task_comment_add", {"task": 999, "body": "Missing"}, "no task #999"),
+        ("task_comment_list", {"task": 999}, "no task #999"),
+        ("task_update", {"task": 999, "title": "Missing"}, "no task #999"),
+        ("task_delete", {"task": 999}, "no task #999"),
+        ("memory_get", {"memory": 999}, "no note #999"),
+        ("memory_save", {"memory": 999, "body": "Missing"}, "no note #999"),
+        ("memory_append", {"memory": 999, "text": "Missing"}, "no note #999"),
+        ("memory_delete", {"memory": 999}, "no note #999"),
         ("task_add", {"title": "Wrong project", "project": "missing"}, "no project"),
     ],
 )
@@ -571,7 +569,7 @@ async def test_delete_asks_only_across_projects(
     ):
         project = await call(client, "project_save", root="../other" if cross_project else ".")
         saved = await call(client, "memory_save", title="Delete candidate", project=project["slug"])
-        deleted = await call(client, "memory_delete", id=saved["id"])
+        deleted = await call(client, "memory_delete", memory=saved["id"])
         expected = not cross_project or answer == {"ok": True}
         assert deleted["deleted"] is expected
         assert deleted["title"] == "Delete candidate"
@@ -584,7 +582,7 @@ async def test_delete_asks_only_across_projects(
 
 async def test_delete_without_elicitation(client: BaseClient, backlog: Backlog) -> None:
     saved = await call(client, "task_add", title="Delete me")
-    result = await call(client, "task_delete", id=saved["id"])
+    result = await call(client, "task_delete", task=saved["id"])
     assert result["deleted"] is True
     task = await operations.read_task(await backlog.open(), backlog.actor, saved["id"])
     assert task is not None
@@ -606,11 +604,11 @@ async def test_notes_save_replace_rename_and_append(client: BaseClient) -> None:
         },
     )
     assert refused.is_error
-    assert (await call(client, "memory_get", id=saved["id"]))["body"] == "host: vm-3"
+    assert (await call(client, "memory_get", memory=saved["id"]))["body"] == "host: vm-3"
     refused_id = await client.call_tool(
         "memory_save",
         {
-            "id": saved["id"],
+            "memory": saved["id"],
             "body": "Do not overwrite",
             "create_only": True,
         },
@@ -627,19 +625,19 @@ async def test_notes_save_replace_rename_and_append(client: BaseClient) -> None:
     assert replaced["body"] == "host: vm-4"
     assert (await call(client, "memory_list"))["count"] == 1
 
-    renamed = await call(client, "memory_save", id=saved["id"], title="dev host", shared=True)
+    renamed = await call(client, "memory_save", memory=saved["id"], title="dev host", shared=True)
     assert (renamed["title"], renamed["body"], renamed["shared"]) == (
         "dev host",
         "host: vm-4",
         True,
     )
 
-    appended = await call(client, "memory_append", id=saved["id"], text="port 2222")
+    appended = await call(client, "memory_append", memory=saved["id"], text="port 2222")
     assert appended["body"] == "host: vm-4\n\nport 2222"
     by_title = await call(client, "memory_append", title="dev host", text="user: deploy")
     assert by_title["body"].endswith("port 2222\n\nuser: deploy")
 
-    assert await call(client, "memory_get", id=saved["id"]) == by_title
+    assert await call(client, "memory_get", memory=saved["id"]) == by_title
     assert await call(client, "memory_get", title="dev host") == by_title
     assert (await call(client, "stats"))["memory"] == 1
 
@@ -667,7 +665,7 @@ async def test_search_covers_tasks_and_notes_together(client: BaseClient) -> Non
     assert (await search_call(client, query=["staging"]))["memory"][0]["title"] == "staging"
     assert (await search_call(client, query=["nothing here"], min_score=1))["count"] == 0
 
-    await call(client, "memory_append", id=saved["id"], text="port 2222")
+    await call(client, "memory_append", memory=saved["id"], text="port 2222")
     assert (await search_call(client, query=['"port"']))["memory"][0]["id"] == saved["id"]
 
 
@@ -681,7 +679,7 @@ async def test_shared_notes_stay_in_their_project(client: BaseClient) -> None:
     listed = await call(client, "memory_list")
     assert listed["items"] == []
     assert (await client.call_tool("memory_get", {"title": "staging"})).is_error
-    assert (await call(client, "memory_get", id=theirs["id"]))["project"] == other["full_name"]
+    assert (await call(client, "memory_get", memory=theirs["id"]))["project"] == other["full_name"]
     assert (await search_call(client, query=['"theirs"']))["count"] == 0
 
     #: Saving by title from here creates a local note; the shared note of the other project stays.
@@ -748,7 +746,7 @@ async def test_note_delete_asks_only_across_projects(
     ):
         project = await call(client, "project_save", root="../other" if cross_project else ".")
         saved = await call(client, "memory_save", title="Delete candidate", project=project["slug"])
-        deleted = await call(client, "memory_delete", id=saved["id"])
+        deleted = await call(client, "memory_delete", memory=saved["id"])
         expected = not cross_project or answer == {"ok": True}
         assert deleted["deleted"] is expected
         assert deleted["title"] == "Delete candidate"
@@ -836,15 +834,15 @@ async def test_project_delete_keeps_the_fixed_project(backlog: Backlog) -> None:
 
 async def test_note_delete_without_elicitation(client: BaseClient, backlog: Backlog) -> None:
     saved = await call(client, "memory_save", title="Delete me")
-    result = await call(client, "memory_delete", id=saved["id"])
+    result = await call(client, "memory_delete", memory=saved["id"])
     assert result["deleted"] is True
     assert await operations.read_note(await backlog.open(), backlog.actor, saved["id"]) is None
 
 
 async def test_search_finds_the_history_of_a_task(client: BaseClient) -> None:
     task = await call(client, "task_add", title="History task")
-    await call(client, "task_update", id=task["id"], status="doing")
-    history = (await call(client, "task_get", id=task["id"]))["comments"]
+    await call(client, "task_update", task=task["id"], status="doing")
+    history = (await call(client, "task_get", task=task["id"]))["comments"]
     assert [item["kind"] for item in history] == ["status"]
     for query in ([f'"{history[0]["body"].split()[0]}"'], [history[0]["body"]]):
         found = await search_call(client, query=query, kinds=["comments"], min_score=-1)
@@ -857,7 +855,7 @@ async def test_search_finds_the_history_of_a_task(client: BaseClient) -> None:
 async def test_search_matches_are_compact_unless_full(client: BaseClient) -> None:
     body = "First paragraph with the needle.\n\n" + "Long tail. " * 50
     task = await call(client, "task_add", title="Compact task", body=body)
-    await call(client, "task_comment_add", task_id=task["id"], body=body)
+    await call(client, "task_comment_add", task=task["id"], body=body)
     await call(client, "memory_save", title="Compact entry", body=body)
     for query in (['"needle"'], ["first paragraph with the needle"]):
         compact = await call(client, "search", query=query)
@@ -917,16 +915,16 @@ async def test_cross_project_delete_requires_capable_client(backlog: Backlog, en
             args["shared"] = True
         saved = await call(client, tool, **args)
         if entity == "task":
-            result = await call(client, "task_delete", id=saved["id"])
+            result = await call(client, "task_delete", task=saved["id"])
             assert result["deleted"] is True
             task = await operations.read_task(await backlog.open(), backlog.actor, saved["id"])
             assert task is not None
             assert task.status == Status.DELETED
         else:
             # 2024-11-05 has no elicitation; the question comes back in the tool result.
-            result = await client.call_tool("memory_delete", {"id": saved["id"]})
+            result = await client.call_tool("memory_delete", {"memory": saved["id"]})
             assert asked(result)
-            assert (await call(client, "memory_get", id=saved["id"]))["title"] == "Elsewhere"
+            assert (await call(client, "memory_get", memory=saved["id"]))["title"] == "Elsewhere"
 
 
 async def test_note_delete_with_no_project_chosen_needs_a_question(backlog: Backlog) -> None:
@@ -938,7 +936,7 @@ async def test_note_delete_with_no_project_chosen_needs_a_question(backlog: Back
             assert isinstance(result, CallToolResult) and result.is_error
             app = await call(client, "project_save", root="/srv/app", name="App")
             saved = await call(client, "memory_save", title="Nowhere", project=app["slug"])
-            assert asked(await client.call_tool("memory_delete", {"id": saved["id"]}))
+            assert asked(await client.call_tool("memory_delete", {"memory": saved["id"]}))
             assert (
                 await operations.read_note(await backlog.open(), backlog.actor, saved["id"])
                 is not None
@@ -958,7 +956,7 @@ async def test_note_delete_with_no_project_chosen_asks(
         ) as client:
             app = await call(client, "project_save", root="/srv/app", name="App")
             saved = await call(client, "memory_save", title="Nowhere", project=app["slug"])
-            deleted = await call(client, "memory_delete", id=saved["id"])
+            deleted = await call(client, "memory_delete", memory=saved["id"])
             assert deleted["deleted"] is answer["ok"]
             assert (
                 await operations.read_note(await backlog.open(), backlog.actor, saved["id"]) is None
@@ -972,13 +970,13 @@ async def test_note_bodies_are_limited_to_1024_characters(client: BaseClient) ->
     assert len(saved["body"]) == 1024
     for name, arguments in [
         ("memory_save", {"title": "limit", "body": "x" * 1025}),
-        ("memory_append", {"id": saved["id"], "text": "y"}),
+        ("memory_append", {"memory": saved["id"], "text": "y"}),
     ]:
         result = await client.call_tool(name, arguments)
         assert isinstance(result, CallToolResult) and result.is_error
         assert isinstance(result.content[0], TextContent)
         assert "1024" in result.content[0].text
-    assert (await call(client, "memory_get", id=saved["id"]))["body"] == "x" * 1024
+    assert (await call(client, "memory_get", memory=saved["id"]))["body"] == "x" * 1024
 
 
 async def test_whoami_does_not_create_a_project(client: BaseClient, backlog: Backlog) -> None:
@@ -1004,7 +1002,7 @@ async def test_output_formats_principals_roots_and_seconds(
         "UPDATE tasks SET created_at=?, updated_at=? WHERE id=?",
         (1700000000.4, 1700000001.6, task["id"]),
     )
-    shown = await call(client, "task_get", id=task["id"])
+    shown = await call(client, "task_get", task=task["id"])
     assert shown["created_at"] == 1700000000 and type(shown["created_at"]) is int
     assert shown["updated_at"] == 1700000002 and type(shown["updated_at"]) is int
     assert shown["created_by"] == "local@here"
@@ -1015,7 +1013,7 @@ async def test_output_formats_principals_roots_and_seconds(
     assert project["roots"] == [f"local@here:{backlog.cwd}"]
     assert project["owner"] == "local@unknown"
     assert type(project["created_at"]) is int and type(project["updated_at"]) is int
-    comment = await call(client, "task_comment_add", task_id=task["id"], body="Rounded")
+    comment = await call(client, "task_comment_add", task=task["id"], body="Rounded")
     assert comment["principal"] == "local@here" and type(comment["created_at"]) is int
     memory = await call(client, "memory_save", title="A rule", body="A fact")
     assert type(memory["created_at"]) is int and type(memory["updated_at"]) is int
@@ -1025,6 +1023,14 @@ async def test_output_formats_principals_roots_and_seconds(
     )
     shared = await call(client, "project_share", principal="alice%40example.org@laptop")
     assert any(item["principal"] == "alice%40example.org@unknown" for item in shared["items"])
+
+
+async def test_tools_address_objects_by_the_name_of_their_kind(client: BaseClient) -> None:
+    for tool in await client.list_tools():
+        names = set(tool.input_schema.get("properties", {}))
+        assert not names & {"id", "task_id", "note", "note_id", "expected_assigned"}, tool.name
+        if tool.name.startswith("task_") and tool.name not in {"task_add", "task_list"}:
+            assert "task" in names or tool.name == "task_assigned", tool.name
 
 
 async def test_initialize_includes_agent_workflow(client: BaseClient) -> None:
@@ -1107,12 +1113,12 @@ async def test_closed_timestamps_round_only_in_public_output(
     for item in found["tasks"]:
         assert type(item["closed_at"]) is int and item["closed_at"] == 1700000001
     for task, stamp in zip(tasks, stamps, strict=True):
-        shown = await call(client, "task_get", id=task["id"])
+        shown = await call(client, "task_get", task=task["id"])
         assert type(shown["closed_at"]) is int and shown["closed_at"] == round(stamp)
         assert (await resource(client, f"backlog://tasks/{task['id']}"))["closed_at"] == round(
             stamp
         )
         stored = await operations.read_task(connection, backlog.actor, task["id"])
         assert stored is not None and stored.closed_at == stamp and stored.updated_at == stamp
-        reopened = await call(client, "task_update", id=task["id"], status="todo")
+        reopened = await call(client, "task_update", task=task["id"], status="todo")
         assert reopened["closed_at"] is None

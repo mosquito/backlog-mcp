@@ -58,7 +58,7 @@ try {
   await dialog.waitFor({ state: "detached" });
   await page.getByText("Additional fact", { exact: true }).waitFor();
   assert.match(await page.locator(".memory-body").innerText(), /Original text/);
-  assert.deepEqual(writes.at(-1), { id: note.id, text: "Additional fact" });
+  assert.deepEqual(writes.at(-1), { memory: note.id, text: "Additional fact" });
   await page.getByRole("button", { name: "Append to note", exact: true }).click();
   assert.equal(await text.inputValue(), "");
   console.log(

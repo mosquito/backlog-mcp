@@ -54,7 +54,7 @@ async def test_users_cannot_read_or_mutate_each_others_data(backlog: Backlog, ad
     async with TestServer(app) as server, account(server, "alice", adapter=adapter) as alice:
         private = await call(alice, "project_save", root="", name="Alice private")
         task = await call(alice, "task_add", project=private["slug"], title="ConfidentialTask")
-        await call(alice, "task_comment_add", task_id=task["id"], body="ConfidentialComment")
+        await call(alice, "task_comment_add", task=task["id"], body="ConfidentialComment")
         note = await call(
             alice,
             "memory_save",
@@ -86,13 +86,15 @@ async def test_users_cannot_read_or_mutate_each_others_data(backlog: Backlog, ad
             own = await call(bob, "task_add", title="Bob task")
             # IDs are unique across the shared database.
             assert own["id"] != task["id"]
-            await call(bob, "task_update", id=own["id"], title="Bob updated")
+            await call(bob, "task_update", task=own["id"], title="Bob updated")
             found = await search_call(bob, query=["Confidential"], all_projects=True)
             assert all(item["title"] != "ConfidentialTask" for item in found["tasks"])
             assert not found["memory"] and not found["comments"]
-            assert (await call(alice, "task_get", id=task["id"]))["title"] == "ConfidentialTask"
-            assert (await call(bob, "task_get", id=own["id"]))["title"] == "Bob updated"
-            assert (await call(alice, "memory_get", id=note["id"]))["body"] == "Private agreement"
+            assert (await call(alice, "task_get", task=task["id"]))["title"] == "ConfidentialTask"
+            assert (await call(bob, "task_get", task=own["id"]))["title"] == "Bob updated"
+            assert (await call(alice, "memory_get", memory=note["id"]))[
+                "body"
+            ] == "Private agreement"
 
 
 async def test_basic_principals_and_sessions_are_per_username(backlog: Backlog) -> None:
@@ -196,17 +198,17 @@ async def test_basic_and_jwt_with_the_same_subject_share_data(backlog: Backlog) 
         }
         assert (await call(basic, "whoami"))["auth_type"] == "basic"
         task = await call(basic, "task_add", title="Shared account")
-        assert (await call(jwt, "task_get", id=task["id"]))["title"] == "Shared account"
-        await call(jwt, "task_update", id=task["id"], title="Changed with JWT")
-        assert (await call(basic, "task_get", id=task["id"]))["title"] == "Changed with JWT"
+        assert (await call(jwt, "task_get", task=task["id"]))["title"] == "Shared account"
+        await call(jwt, "task_update", task=task["id"], title="Changed with JWT")
+        assert (await call(basic, "task_get", task=task["id"]))["title"] == "Changed with JWT"
         note = await call(jwt, "memory_save", title="Same memory", body="Accessible through Basic")
-        assert (await call(basic, "memory_get", id=note["id"]))[
+        assert (await call(basic, "memory_get", memory=note["id"]))[
             "body"
         ] == "Accessible through Basic"
         assert task["project"].startswith("alice/")
         assert task["created_by"] == f"alice@{backlog.computer}"
         async with account(server, "bob") as bob:
-            assert (await bob.call_tool("task_get", {"id": task["id"]})).is_error
+            assert (await bob.call_tool("task_get", {"task": task["id"]})).is_error
 
 
 async def test_whoami_reports_each_authenticated_identity(backlog: Backlog) -> None:

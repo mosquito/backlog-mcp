@@ -10,6 +10,9 @@ Read these URIs with `resources/read`, or `mcp_resources_read(uri=...)` in tool 
 Use `resources/list` and `resources/templates/list`, or `mcp_resources_list`, to find URIs.
 For HTTP clients without native resource access, add `resources=tool` to the MCP URL.
 
+An argument that addresses an object has the name of its kind: `project`, `task`, `memory`
+or `group`. `task` and `memory` take the numeric id.
+
 `task_list`, `task_assigned`, `memory_list`, `project_list` and `search` return one page:
 `items` and `nextCursor`. When `nextCursor` is a string, send it as `cursor` with the same
 arguments to read the next page. `limit` sets the size of a page. In a `code_mode` program, a

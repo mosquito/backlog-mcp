@@ -163,11 +163,11 @@ export function editor(task, project, actions) {
     submit.disabled = true;
     ready = (async () => {
       try {
-        const current = await claim.acquire(await call("task_get", { id: task.id }));
+        const current = await claim.acquire(await call("task_get", { task: task.id }));
         if (!disposed && differs(current)) showConflict(current, read());
       } catch (error) {
         if (!disposed) {
-          showConflict(await call("task_get", { id: task.id }), read(), error.message);
+          showConflict(await call("task_get", { task: task.id }), read(), error.message);
         }
       } finally {
         submit.disabled = !conflict.hidden;
@@ -196,16 +196,16 @@ export function editor(task, project, actions) {
         return;
       }
       await ready;
-      const current = await call("task_get", { id: task.id });
+      const current = await call("task_get", { task: task.id });
       if (!claim.token || current.assigned !== claim.token || differs(current)) {
         showConflict(current, values);
         return;
       }
       const updates = changed(base, values);
       await call("task_update", {
-        id: task.id,
+        task: task.id,
         ...updates,
-        expected_assigned: claim.token,
+        expected: claim.token,
         release_edit: true,
       });
       claim.saved();
@@ -215,7 +215,7 @@ export function editor(task, project, actions) {
       if (!task) notify(error);
       if (task) {
         try {
-          showConflict(await call("task_get", { id: task.id }), read(), error.message);
+          showConflict(await call("task_get", { task: task.id }), read(), error.message);
         } catch (readError) {
           notify(readError);
         }
@@ -229,7 +229,7 @@ export function editor(task, project, actions) {
     conflict.hidden = false;
     editFields.hidden = true;
     submit.disabled = true;
-    if (/AssignmentConflict|assignment conflict|expected_assigned/.test(reason))
+    if (/AssignmentConflict|assignment conflict|expected is required/.test(reason))
       reason = "The edit claim changed. Your draft was not saved.";
     else if (/being edited|another browser tab/.test(reason))
       reason = "Another editor has this task open. Your draft is kept; retry after they finish.";
@@ -253,7 +253,7 @@ export function editor(task, project, actions) {
       const controls = [...conflict.querySelectorAll("button")];
       controls.forEach((control) => (control.disabled = true));
       try {
-        const latest = await call("task_get", { id: task.id });
+        const latest = await call("task_get", { task: task.id });
         if (
           fields.some((key) => !equal(latest[key], current[key])) ||
           latest.project !== current.project
@@ -338,7 +338,7 @@ export function editor(task, project, actions) {
         button("Use server version", () => accept(true)),
         button("Refresh server version", async () => {
           try {
-            showConflict(await call("task_get", { id: task.id }), read());
+            showConflict(await call("task_get", { task: task.id }), read());
           } catch (error) {
             notify(error);
           }
