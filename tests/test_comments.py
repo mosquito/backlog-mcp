@@ -3,6 +3,7 @@ import asyncio
 import pytest
 from aiohttp_tiny_mcp.client.base import BaseClient
 from helpers import External, mutate
+from searching import search
 from test_server import call
 
 from backlog_mcp import backlog as scope
@@ -47,7 +48,7 @@ async def test_comment_search_has_separate_content_and_follows_task_scope(backlo
         backlog.transaction,
     )
     query = embeddings.Search(query=['"Specialcommentneedle"'], min_score=1)
-    found = await embeddings.search(
+    found = await search(
         query, backlog, connection=await backlog.open(), transaction=backlog.transaction
     )
     assert found.tasks == [] and found.memory == []
@@ -55,7 +56,7 @@ async def test_comment_search_has_separate_content_and_follows_task_scope(backlo
         (comment.id, task.id, "fts")
     ]
     assert (
-        await embeddings.search(
+        await search(
             query.model_copy(update={"kinds": ["tasks"]}),
             backlog,
             connection=await backlog.open(),
@@ -63,7 +64,7 @@ async def test_comment_search_has_separate_content_and_follows_task_scope(backlo
         )
     ).count == 0
     assert (
-        await embeddings.search(
+        await search(
             query.model_copy(update={"tag": "other"}),
             backlog,
             connection=await backlog.open(),
@@ -71,7 +72,7 @@ async def test_comment_search_has_separate_content_and_follows_task_scope(backlo
         )
     ).count == 0
     assert (
-        await embeddings.search(
+        await search(
             query.model_copy(update={"status": [Status.DONE]}),
             backlog,
             connection=await backlog.open(),
@@ -84,11 +85,11 @@ async def test_comment_search_has_separate_content_and_follows_task_scope(backlo
         backlog.transaction,
     )
     assert (
-        await embeddings.search(
+        await search(
             query, backlog, connection=await backlog.open(), transaction=backlog.transaction
         )
     ).count == 0
-    moved = await embeddings.search(
+    moved = await search(
         query.model_copy(update={"project": other.slug}),
         backlog,
         connection=await backlog.open(),
@@ -99,7 +100,7 @@ async def test_comment_search_has_separate_content_and_follows_task_scope(backlo
         operations.delete_task(await backlog.open(), backlog.actor, task.id), backlog.transaction
     )
     assert (
-        await embeddings.search(
+        await search(
             query.model_copy(update={"project": other.slug}),
             backlog,
             connection=await backlog.open(),
@@ -125,7 +126,7 @@ async def test_comments_have_independent_semantic_vectors(backlog: Backlog) -> N
         ),
         backlog.transaction,
     )
-    result = await embeddings.search(
+    result = await search(
         embeddings.Search(query=["recover login credentials"], kinds=["comments"], min_score=0),
         backlog,
         connection=await backlog.open(),
@@ -138,7 +139,7 @@ async def test_comments_have_independent_semantic_vectors(backlog: Backlog) -> N
         operations.add_comment(await backlog.open(), backlog.actor, task.id, "uniquenewcomment"),
         backlog.transaction,
     )
-    refreshed = await embeddings.search(
+    refreshed = await search(
         embeddings.Search(query=['"uniquenewcomment"'], kinds=["comments"], min_score=1),
         backlog,
         connection=await backlog.open(),
@@ -207,7 +208,7 @@ async def test_external_comments_invalidate_semantic_cache(
     )
     query = embeddings.Search(query=["lost credentials"], kinds=["comments"], min_score=-1)
     assert (
-        await embeddings.search(
+        await search(
             query, backlog, connection=await backlog.open(), transaction=backlog.transaction
         )
     ).comments == []
@@ -217,7 +218,7 @@ async def test_external_comments_invalidate_semantic_cache(
         (task.id, "Recover access by resetting your password", 1, backlog.principal, "external"),
     )
     await embeddings.indexers[backlog.database].refresh()
-    result = await embeddings.search(
+    result = await search(
         query, backlog, connection=await backlog.open(), transaction=backlog.transaction
     )
     assert [(item.id, item.match) for item in result.comments] == [(comment_id, "semantic")]

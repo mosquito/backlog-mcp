@@ -80,7 +80,7 @@ export function scopeControls(params, projects, { allowProject = true } = {}) {
   return {
     element,
     apply(params) {
-      for (const key of ["scope", "project", "computer", "offset"]) params.delete(key);
+      for (const key of ["scope", "project", "computer", "cursor"]) params.delete(key);
       params.set("scope", mode.value);
       if (mode.value === "project") params.set("project", project.value);
       if (mode.value === "computer") params.set("computer", computer.value.trim());

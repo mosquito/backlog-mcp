@@ -10,6 +10,11 @@ Read these URIs with `resources/read`, or `mcp_resources_read(uri=...)` in tool 
 Use `resources/list` and `resources/templates/list`, or `mcp_resources_list`, to find URIs.
 For HTTP clients without native resource access, add `resources=tool` to the MCP URL.
 
+`task_list`, `task_assigned`, `memory_list`, `project_list` and `search` return one page:
+`items` and `nextCursor`. When `nextCursor` is a string, send it as `cursor` with the same
+arguments to read the next page. `limit` sets the size of a page. In a `code_mode` program, a
+call of one of these tools gives a cursor: `await cursor.next()` reads one page.
+
 When `code_mode` is listed, it is usually the right tool. Prefer one `code_mode` program to a
 chain of separate calls: one program reads the board, the memory entries and the tasks of a
 step, or writes several tasks and their links, and returns only the fields that you need. Call

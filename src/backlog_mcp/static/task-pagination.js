@@ -9,7 +9,7 @@ export function taskPagination({ sources, root, call, append, changed }) {
   const streams = sources.map(({ args, page }) => ({
     args,
     buffer: page.items,
-    offset: page.items.length,
+    cursor: page.nextCursor ?? null,
     total: page.count,
   }));
   const sentinel = el("div", {
@@ -33,7 +33,7 @@ export function taskPagination({ sources, root, call, append, changed }) {
       });
       append(fresh);
       stream.buffer = [];
-      if (stream.offset < stream.total) break;
+      if (stream.cursor) break;
       index++;
     }
     const total = streams.reduce((sum, stream) => sum + stream.total, 0);
@@ -60,11 +60,11 @@ export function taskPagination({ sources, root, call, append, changed }) {
     try {
       const page = await call("task_list", {
         ...stream.args,
-        offset: stream.offset,
+        cursor: stream.cursor,
       });
       if (disposed || !sentinel.isConnected) return;
-      stream.offset += page.items.length;
-      stream.total = page.items.length ? page.count : stream.offset;
+      stream.cursor = page.nextCursor ?? null;
+      stream.total = page.count;
       stream.buffer = page.items;
       flush();
     } catch (error) {

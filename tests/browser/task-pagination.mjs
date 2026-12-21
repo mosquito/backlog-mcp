@@ -46,11 +46,11 @@ export async function run(page, url) {
       };
     else if (name === "task_list") {
       requests.push(args);
-      if (args.offset === 50 && fail) {
+      if (args.cursor === "50" && fail) {
         fail = false;
         return route.fulfill({ status: 503, body: "Temporary failure" });
       }
-      if (args.offset === 50 && hold) {
+      if (args.cursor === "50" && hold) {
         hold = false;
         await new Promise((resolve) => {
           release = resolve;
@@ -59,10 +59,12 @@ export async function run(page, url) {
       let selected = [...tasks, ...deleted].filter((task) => args.status.includes(task.status));
       if (args.tag === "small") selected = selected.slice(0, 3);
       if (args.tag === "empty") selected = [];
-      const offset = args.offset || 0;
+      // The cursor of this imitation is the offset of the next page as text.
+      const offset = Number(args.cursor || 0);
       result = {
         items: selected.slice(offset, offset + args.limit),
         count: selected.length,
+        nextCursor: offset + args.limit < selected.length ? String(offset + args.limit) : null,
       };
     } else if (name === "search") {
       assert.equal(args.project, "test/pagination");
@@ -74,7 +76,8 @@ export async function run(page, url) {
           searchStarted();
         });
       result = {
-        tasks:
+        nextCursor: null,
+        items:
           args.query[0] === "empty"
             ? []
             : (args.status.includes("deleted") ? deleted : tasks).slice(
@@ -111,7 +114,7 @@ export async function run(page, url) {
   assert.equal(await page.locator('.column[data-status="done"] .card').count(), 50);
   await bottom('.column[data-status="todo"] .stack');
   await count('.column[data-status="todo"] .card', 135);
-  assert.equal(requests.filter((r) => r.status[0] === "todo" && r.offset === 50).length, 1);
+  assert.equal(requests.filter((r) => r.status[0] === "todo" && r.cursor === "50").length, 1);
   fail = true;
   await bottom('.column[data-status="done"] .stack');
   await page.getByRole("button", { name: "Retry", exact: true }).click();

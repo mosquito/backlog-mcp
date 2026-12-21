@@ -4,6 +4,7 @@ from typing import Any
 
 import pytest
 from helpers import mutate
+from searching import search
 
 from backlog_mcp import embeddings, guidance
 from backlog_mcp import server as operations
@@ -42,7 +43,7 @@ async def test_literal_search_skips_model_and_applies_filters(
         )
 
     async def find(query: str, **args: Any) -> embeddings.Matches:
-        return await embeddings.search(
+        return await search(
             embeddings.Search(query=[query], kinds=["tasks"], **args),
             backlog,
             connection,
@@ -81,11 +82,11 @@ async def test_literal_search_respects_project_and_principal(backlog: Backlog) -
             backlog.transaction,
         )
     args = embeddings.Search(query=['"unique literal"'], kinds=["tasks"], project=project.full_name)
-    result = await embeddings.search(args, backlog, connection, backlog.transaction)
+    result = await search(args, backlog, connection, backlog.transaction)
     assert result.count == 1
     assert result.tasks[0].project == project.full_name
     stranger = backlog.view(principal="stranger")
-    result = await embeddings.search(
+    result = await search(
         embeddings.Search(query=['"unique literal"'], all_computers=True),
         stranger,
         connection,
@@ -152,7 +153,7 @@ async def test_documented_literal_examples(backlog: Backlog) -> None:
     }
     for query, expected in cases.items():
         assert f"`{query}`" in guidance.read("search")
-        found = await embeddings.search(
+        found = await search(
             embeddings.Search(query=[query], kinds=["tasks"]),
             backlog,
             connection,
@@ -210,22 +211,22 @@ async def test_mixed_search_routes_queries_and_merges_without_duplicates(
     args = embeddings.Search(
         query=['"token" восстановить "production"'], kinds=["tasks"], min_score=-1, tag="ui"
     )
-    result = await embeddings.search(args, backlog, connection, backlog.transaction)
+    result = await search(args, backlog, connection, backlog.transaction)
     assert encoded[-1] == "token восстановить production"
     assert result.count == 3
     assert result.tasks[0].id == tasks[0].id
     assert result.tasks[0].match == "fts"
     assert all(item.match == "semantic" for item in result.tasks[1:])
     assert len({item.id for item in result.tasks}) == 3
-    limited = await embeddings.search(
+    limited = await search(
         args.model_copy(update={"limit": 1}), backlog, connection, backlog.transaction
     )
     assert limited.count == 1 and limited.tasks[0].id == tasks[0].id
-    strict = await embeddings.search(
+    strict = await search(
         args.model_copy(update={"min_score": 1}), backlog, connection, backlog.transaction
     )
     assert strict.count == 1 and strict.tasks[0].match == "fts"
-    excluded = await embeddings.search(
+    excluded = await search(
         args.model_copy(update={"tag": "other"}), backlog, connection, backlog.transaction
     )
     assert excluded.count == 0

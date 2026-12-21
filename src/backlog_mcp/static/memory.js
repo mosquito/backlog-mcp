@@ -14,9 +14,8 @@ export async function memoryPage(target, actions) {
     const note = target.id ? await call("memory_get", { id: target.id }) : null;
     return memoryEditor(note?.project || target.project, projects.items, actions, note);
   }
-  const offset = 0;
   const limit = 25;
-  const args = { ...scopeArgs(params), limit, offset };
+  const args = { ...scopeArgs(params), limit };
   if (params.get("shared") === "true") args.shared = true;
   if (params.get("shared") === "false") args.shared = false;
   if (params.get("tag")) args.tag = params.get("tag");
@@ -96,7 +95,7 @@ export async function memoryPage(target, actions) {
         el("p", { class: "muted" }, "Choose another project or change the filters."),
       ),
     );
-  let nextOffset = notes.items.length;
+  let cursor = notes.nextCursor ?? null;
   let total = notes.count;
   let loading = false;
   let disposed = false;
@@ -113,31 +112,30 @@ export async function memoryPage(target, actions) {
       el(
         "span",
         { class: "muted" },
-        nextOffset < total
+        cursor
           ? `${seen.size} of ${total} notes · Scroll for more`
           : `${seen.size} notes · All loaded`,
       ),
     );
   }
   async function loadMore() {
-    if (loading || disposed || nextOffset >= total || !list.isConnected) return;
+    if (loading || disposed || !cursor || !list.isConnected) return;
     loading = true;
     list.setAttribute("aria-busy", "true");
     observer.unobserve(sentinel);
     sentinel.replaceChildren(el("span", {}, "Loading more notes…"));
     try {
-      const page = await call("memory_list", { ...args, offset: nextOffset });
+      const page = await call("memory_list", { ...args, cursor });
       if (disposed || !list.isConnected) return;
-      nextOffset += page.items.length;
+      cursor = page.nextCursor ?? null;
       total = page.count;
       for (const note of page.items) {
         if (seen.has(note.id)) continue;
         seen.add(note.id);
         list.insertBefore(noteItem(note), sentinel);
       }
-      if (!page.items.length) total = nextOffset;
       state();
-      if (nextOffset < total) observer.observe(sentinel);
+      if (cursor) observer.observe(sentinel);
     } catch (error) {
       if (!disposed && list.isConnected)
         sentinel.replaceChildren(
@@ -269,7 +267,7 @@ export async function memoryPage(target, actions) {
     el("div", { class: "memory-layout" }, el("aside", { class: "memory-sidebar" }, list), detail),
   );
   page.mount = () => {
-    if (nextOffset < total) observer.observe(sentinel);
+    if (cursor) observer.observe(sentinel);
   };
   page.dispose = () => {
     disposed = true;

@@ -5,6 +5,7 @@ import pytest
 from aiohttp_tiny_mcp.client.base import BaseClient
 from helpers import External, mutate
 from pydantic import ValidationError
+from searching import search_call
 from test_server import call, resource
 
 from backlog_mcp import backlog as scope
@@ -362,7 +363,7 @@ async def test_mcp_schema_reads_and_errors(client: BaseClient) -> None:
     assert (await call(client, "task_get", id=task))["assigned"] == target
     for full in (False, True):
         assert (await call(client, "task_list", full=full))["items"][0]["assigned"] == target
-    assert (await call(client, "search", query=["Claimable"], kinds=["tasks"]))["tasks"][0][
+    assert (await search_call(client, query=["Claimable"], kinds=["tasks"]))["tasks"][0][
         "assigned"
     ] == target
     assert (await resource(client, f"backlog://tasks/{task}"))["assigned"] == target
@@ -518,7 +519,11 @@ async def test_assigned_default_and_whoami_count(client: BaseClient, backlog: Ba
         assert result["count"] == 1 and result["items"][0]["id"] == task
     result = await call(client, "task_assigned", prefix="", limit=1)
     assert result["count"] == 2 and len(result["items"]) == 1
-    assert (await call(client, "task_assigned", prefix=principal, limit=1, offset=1))["count"] == 2
+    second = await call(
+        client, "task_assigned", prefix=principal, limit=1, cursor=result["nextCursor"]
+    )
+    assert second["count"] == 2 and len(second["items"]) == 1 and second["nextCursor"] is None
+    assert second["items"][0]["id"] != result["items"][0]["id"]
     await call(client, "task_claim", task=task, expected=target, assigned=None)
     assert (await call(client, "whoami"))["assigned_tasks"] == 0
 
@@ -536,9 +541,7 @@ async def test_comments_report_current_assignment(client: BaseClient) -> None:
     for comments in (
         (await call(client, "task_get", id=task))["comments"],
         (await call(client, "task_comment_list", task_id=task))["items"],
-        (await call(client, "search", query=["Ownership progress"], kinds=["comments"]))[
-            "comments"
-        ],
+        (await search_call(client, query=["Ownership progress"], kinds=["comments"]))["comments"],
     ):
         assert comments and all(comment["task_assigned"] == second for comment in comments)
     await call(client, "task_claim", task=task, expected=second, assigned=None)

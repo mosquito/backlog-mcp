@@ -123,7 +123,7 @@ in tasks, comments, memory and projects.
 
 - The checkboxes under the query choose the content types. **All projects** searches every
   project instead of the current one.
-- **Filters** adds a task status, a tag, the computer scope, the number of results per type and
+- **Filters** adds a task status, a tag, the computer scope, the number of results and
   the minimum similarity.
 - Words in quotes search the text. Words without quotes search by meaning. A query can mix both.
   **query syntax** shows the full rules.

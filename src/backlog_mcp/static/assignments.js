@@ -40,14 +40,14 @@ export async function assignmentControl(task, { call, principal, notify, refresh
 
 export async function assignmentsPage(target, { call, navigate, principal }) {
   const prefixValue = target.params.get("prefix") || "";
-  const offset = Math.max(0, Number(target.params.get("offset")) || 0);
+  const cursor = target.params.get("cursor") || null;
   const limit = 50;
-  const data = await call("task_assigned", { prefix: prefixValue || null, offset, limit });
+  const data = await call("task_assigned", { prefix: prefixValue || null, cursor, limit });
   const prefix = el("input", { value: prefixValue, placeholder: `${principal}:` });
-  const href = (nextOffset = 0) => {
+  const href = (nextCursor = null) => {
     const params = new URLSearchParams({ view: "assigned" });
     if (prefix.value.trim()) params.set("prefix", prefix.value.trim());
-    if (nextOffset) params.set("offset", nextOffset);
+    if (nextCursor) params.set("cursor", nextCursor);
     return `/ui/?${params}`;
   };
   return el(
@@ -74,7 +74,7 @@ export async function assignmentsPage(target, { call, navigate, principal }) {
     el(
       "p",
       { class: "muted" },
-      `${data.count} assignments · ${data.items.length ? offset + 1 : 0}–${offset + data.items.length} shown`,
+      `${data.count} assignments · ${data.items.length} on this page`,
     ),
     ...data.items.map((task) =>
       el(
@@ -89,8 +89,8 @@ export async function assignmentsPage(target, { call, navigate, principal }) {
     el(
       "div",
       { class: "row" },
-      offset ? link("Previous", href(Math.max(0, offset - limit)), "button") : null,
-      offset + data.items.length < data.count ? link("Next", href(offset + limit), "button") : null,
+      cursor ? link("First page", href(), "button") : null,
+      data.nextCursor ? link("Next", href(data.nextCursor), "button") : null,
     ),
   );
 }

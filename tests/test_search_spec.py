@@ -7,6 +7,7 @@ from typing import Any
 
 import pytest
 from helpers import External, mutate
+from searching import search
 
 from backlog_mcp import backlog as scope
 from backlog_mcp import embeddings
@@ -91,9 +92,9 @@ async def test_specification(backlog: Backlog, external: External, case: dict[st
     connection = await backlog.open()
     if "error" in case:
         with pytest.raises(ValueError, match=re.escape(case["error"])):
-            await embeddings.search(request, backlog, connection, backlog.transaction)
+            await search(request, backlog, connection, backlog.transaction)
         return
-    result = await embeddings.search(request, backlog, connection, backlog.transaction)
+    result = await search(request, backlog, connection, backlog.transaction)
     (kind,) = case["kinds"]
     found = [names[kind].get(item.id, f"#{item.id}") for item in getattr(result, RESULTS[kind])]
     assert all(item.match == "fts" for item in getattr(result, RESULTS[kind]))

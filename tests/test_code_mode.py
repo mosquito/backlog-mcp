@@ -53,7 +53,7 @@ except ToolError as error:
     outcome = {"refused": str(error)}
 listed = await tools.task_list(all_computers=True)
 search = await tools.search(query=["Confidential"], all_computers=True)
-{"outcome": outcome, "listed": listed["items"], "found": search["tasks"]}
+{"outcome": outcome, "listed": await listed.next(), "found": await search.next()}
 """
 
 DELETE_PROJECT = """
@@ -85,9 +85,9 @@ async def test_a_program_combines_tools(client: BaseClient) -> None:
 
 
 async def test_a_program_makes_more_calls_than_the_library_default(client: BaseClient) -> None:
-    """The library stops a program after 32 calls; the default of this server is higher."""
-    program = "import tools\nseen = [await tools.whoami() for _ in range(40)]\nlen(seen)"
-    assert await run(client, program) == 40
+    """The library stops a program after 1024 calls; the default of this server is higher."""
+    program = "import tools\nseen = [await tools.whoami() for _ in range(1100)]\nlen(seen)"
+    assert await run(client, program) == 1100
     budget = await run(client, "import sandbox\nsandbox.budget()")
     assert (budget["max_calls"], budget["timeout"]) == (CODE_MODE_MAX_CALLS, CODE_MODE_TIMEOUT)
 

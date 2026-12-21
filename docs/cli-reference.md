@@ -93,7 +93,7 @@ Without them, a listing covers the selected project, or the projects of this com
 | `task link` | `lk` | `TASK RELATION TARGET`, `--reason` |
 | `task unlink` | `ul` | `TASK RELATION TARGET` |
 | `task claim` | `ck` | `TASK --expected VALUE --assigned VALUE` |
-| `task assigned` | `as` | `--prefix`, `--limit` (default 50), `--offset` |
+| `task assigned` | `as` | `--prefix`, `--limit` (default 50), `--cursor` |
 
 Statuses are `todo`, `doing`, `blocked`, `done`, `cancelled` and `deleted`. The open statuses
 are `todo`, `doing` and `blocked`. Priorities are `urgent`, `high`, `normal` and `low`.
@@ -160,7 +160,8 @@ included. `--prefix` selects another principal or a marker prefix.
 | `QUERY...` | The words of the query; the command joins them with spaces |
 | `--kind KIND` | `tasks`, `comments`, `memory` or `projects`; repeat for several (default: all) |
 | `--tag TAG` | Only records with this tag; comments use the tags of their task |
-| `--limit N` | Most matches of each kind (default: 20) |
+| `--limit N` | Most matches of all kinds in one page (default: 20) |
+| `--cursor TOKEN` | The next page; the previous page prints the token |
 | `--min-score SCORE` | Lowest vector similarity, from -1 to 1 (default: 0.15); text matches are not filtered |
 | scope options | See [wider listings](#wider-listings) |
 

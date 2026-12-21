@@ -30,9 +30,11 @@ try {
     else if (name === "task_list")
       result = {
         count: 75,
-        items: Array.from({ length: args.offset ? 25 : 50 }, (_, i) => ({
-          id: (args.offset || 0) + i + 1,
-          title: "Task " + ((args.offset || 0) + i + 1),
+        // The cursor of this imitation is the offset of the next page as text.
+        nextCursor: args.cursor ? null : "50",
+        items: Array.from({ length: args.cursor ? 25 : 50 }, (_, i) => ({
+          id: Number(args.cursor || 0) + i + 1,
+          title: "Task " + (Number(args.cursor || 0) + i + 1),
           project: i % 2 ? "test/project" : "test/other",
           status: "todo",
           priority: "high",
@@ -73,7 +75,7 @@ try {
     status: ["todo"],
     priority: "high",
     tag: "ui",
-    offset: 50,
+    cursor: "50",
   });
   for (const width of [1280, 390])
     for (const colorScheme of ["light", "dark"]) {

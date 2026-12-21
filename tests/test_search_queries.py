@@ -6,6 +6,7 @@ from typing import Any
 import numpy as np
 import pytest
 from aiohttp_tiny_mcp.client.base import BaseClient
+from searching import search
 
 from backlog_mcp import embeddings, server
 from backlog_mcp.backlog import Backlog
@@ -112,10 +113,11 @@ async def test_queries_protocol_and_ranking(
     result = json.loads(result.content[0].text)
     created = json.loads(created.content[0].text)
     assert result["queries"] == [query] * count
-    assert result["tasks"][0]["id"] == created["id"]
-    assert result["tasks"][0]["match"] == "semantic"
+    assert result["items"][0]["kind"] == "task"
+    assert result["items"][0]["id"] == created["id"]
+    assert result["items"][0]["match"] == "semantic"
     if count > 1:
-        assert result["tasks"][0]["score"] == pytest.approx(count / 61)
+        assert result["items"][0]["score"] == pytest.approx(count / 61)
 
 
 @pytest.mark.parametrize(
@@ -146,7 +148,7 @@ async def test_mixed_formulations_keep_fts_first_and_echo_input(backlog: Backlog
         server.AddTask(title="Reset account password"), backlog, connection, backlog.transaction
     )
     queries = ['  "marker"  ', "Reset account password"]
-    result = await embeddings.search(
+    result = await search(
         embeddings.Search(query=queries, kinds=["tasks"], min_score=-1),
         backlog,
         connection,

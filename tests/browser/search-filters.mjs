@@ -34,14 +34,17 @@ try {
           release = resolve;
         });
       result = {
-        tasks: args.query[0] === "history-task" ? [{id: 123, project: "test/project", title: "History task"}] : [],
-        comments: [],
-        memory: [],
-        projects: args.query[0] === "positions"
-          ? Array.from({ length: 40 }, (_, index) => ({
-              id: index + 1, full_name: "test/project", name: `Result ${index + 1}`,
-            }))
-          : [{ id: 1, full_name: "test/project", name: args.query[0] }],
+        items: [
+          ...(args.query[0] === "history-task"
+            ? [{ kind: "task", id: 123, project: "test/project", title: "History task" }]
+            : []),
+          ...(args.query[0] === "positions"
+            ? Array.from({ length: 40 }, (_, index) => ({
+                kind: "project", id: index + 1, full_name: "test/project", name: `Result ${index + 1}`,
+              }))
+            : [{ kind: "project", id: 1, full_name: "test/project", name: args.query[0] }]),
+        ],
+        nextCursor: null,
       };
     } else return route.continue();
     await route.fulfill({

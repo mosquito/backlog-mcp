@@ -7,6 +7,7 @@ from typing import Any
 import pytest
 from aiohttp.test_utils import TestServer
 from helpers import External, mutate
+from searching import search
 from test_events import call, collect
 from test_tenants import account
 
@@ -121,8 +122,8 @@ async def test_project_access_and_search_candidates(
     )
 
     scoped = backlog.view(principal=bob.principal)
-    found = await embeddings.search(
-        embeddings.Search(query=formulations, all_computers=True, limit=1, min_score=-1),
+    found = await search(
+        embeddings.Search(query=formulations, all_computers=True, min_score=-1),
         scoped,
         connection=await scoped.open(),
         transaction=scoped.transaction,
@@ -435,7 +436,7 @@ async def test_project_search_filters_acl_scope_and_archived_before_limit(backlo
     ] == [visible.id]
     scoped = backlog.view(principal=bob.principal)
     query = embeddings.Search(query=['"needle"'], kinds=["projects"], all_computers=True, limit=1)
-    found = await embeddings.search(
+    found = await search(
         query, scoped, connection=await scoped.open(), transaction=scoped.transaction
     )
     assert found.count == 1 and found.projects[0].full_name == "alice/visible"
@@ -444,7 +445,7 @@ async def test_project_search_filters_acl_scope_and_archived_before_limit(backlo
     assert {
         p.id for p in (await embeddings.snapshot(scoped, connection=await scoped.open()))[3]
     } == {visible.id}
-    semantic = await embeddings.search(
+    semantic = await search(
         query.model_copy(update={"query": ["sewing"], "min_score": -1}),
         scoped,
         connection=await scoped.open(),
@@ -519,7 +520,7 @@ async def test_background_index_follows_access_and_project_deletion(
         "DELETE FROM project_members WHERE project_id = ? AND principal = ?",
         (project.id, bob.principal),
     )
-    result = await embeddings.search(
+    result = await search(
         embeddings.Search(query=["credentials"], all_computers=True, min_score=-1),
         bob,
         connection,

@@ -13,6 +13,7 @@ from aiohttp_tiny_mcp import Client
 from aiohttp_tiny_mcp.client.base import BaseClient, ClientError
 from aiohttp_tiny_mcp.testing import connect, pick
 from helpers import External, mutate
+from searching import search
 
 from backlog_mcp import embeddings
 from backlog_mcp import server as operations
@@ -113,7 +114,7 @@ async def test_inference_and_index_work_run_in_threads(
         backlog, connection=await backlog.open(), transaction=backlog.transaction
     )
     await embeddings.encode_texts(embeddings.EncodeTexts(texts=["Hello"]))
-    await embeddings.search(
+    await search(
         embeddings.Search(query=["Hello"]),
         backlog,
         connection=await backlog.open(),
@@ -172,7 +173,7 @@ async def test_semantic_search_scopes_ids_and_hydrates_records(backlog: Backlog)
         ),
         backlog.transaction,
     )
-    result = await embeddings.search(
+    result = await search(
         embeddings.Search(query=["Сбросить пароль"], limit=1),
         backlog,
         connection=await backlog.open(),
@@ -182,7 +183,7 @@ async def test_semantic_search_scopes_ids_and_hydrates_records(backlog: Backlog)
     assert result.tasks[0].title == task.title
     assert result.memory == []
     assert result.count == 1
-    filtered = await embeddings.search(
+    filtered = await search(
         embeddings.Search(query=["Сбросить пароль"], status=[Status.TODO], tag="auth"),
         backlog,
         connection=await backlog.open(),
@@ -190,7 +191,7 @@ async def test_semantic_search_scopes_ids_and_hydrates_records(backlog: Backlog)
     )
     assert filtered.tasks == []
     assert filtered.memory == []
-    global_result = await embeddings.search(
+    global_result = await search(
         embeddings.Search(query=["password"], all_projects=True, min_score=-1),
         backlog,
         connection=await backlog.open(),
@@ -234,7 +235,7 @@ async def test_vector_search_honors_floor_without_lexical_promotion(
         return [(lexical.id, 0.8), (semantic.id, 0.3)], [], [], []
 
     monkeypatch.setattr(embeddings, "match_ids", matches)
-    result = await embeddings.search(
+    result = await search(
         embeddings.Search(
             query=["Needle"], **({"min_score": min_score} if min_score is not None else {})
         ),
@@ -269,7 +270,7 @@ async def test_search_uses_default_semantic_floor_without_fts(
         return [(task.id, 0.3)], [], [], []
 
     monkeypatch.setattr(embeddings, "match_ids", matches)
-    result = await embeddings.search(
+    result = await search(
         embeddings.Search(query=["Needle"]),
         backlog,
         connection=await backlog.open(),
@@ -339,7 +340,7 @@ async def test_results_are_read_by_id_after_ranking(
         return ids
 
     monkeypatch.setattr(embeddings, "match_ids", changed)
-    result = await embeddings.search(
+    result = await search(
         embeddings.Search(query=["Reset the password"]),
         backlog,
         connection=await backlog.open(),
@@ -457,14 +458,14 @@ async def test_next_search_sees_a_write_of_another_connection(
     project, _ = await backlog.current()
     connection = await backlog.open()
     query = embeddings.Search(query=["rotate the signing keys"], kinds=["tasks"], min_score=0.3)
-    assert (await embeddings.search(query, backlog, connection, backlog.transaction)).tasks == []
+    assert (await search(query, backlog, connection, backlog.transaction)).tasks == []
     [(task_id,)] = external.execute(
         "INSERT INTO tasks (project_id, title, body, status, priority, tags, created_at, "
         "updated_at, created_principal, created_computer, updated_principal, updated_computer) "
         "VALUES (?, ?, '', 'todo', 2, '', 1, 1, ?, 'other', ?, 'other') RETURNING id",
         (project.id, "Rotate the signing keys", backlog.principal, backlog.principal),
     )
-    found = await embeddings.search(query, backlog, connection, backlog.transaction)
+    found = await search(query, backlog, connection, backlog.transaction)
     assert [task.id for task in found.tasks] == [task_id]
 
 
@@ -477,7 +478,7 @@ async def test_a_task_written_on_one_node_is_found_on_another(
     try:
         here = await backlog.open()
         query = embeddings.Search(query=["rotate the signing keys"], all_projects=True)
-        assert (await embeddings.search(query, backlog, here, backlog.transaction)).tasks == []
+        assert (await search(query, backlog, here, backlog.transaction)).tasks == []
         task = await operations.task_add(
             operations.AddTask(
                 title="Rotate the signing keys", project=(await backlog.current())[0].full_name
@@ -486,7 +487,7 @@ async def test_a_task_written_on_one_node_is_found_on_another(
             await writer.open(),
             writer.transaction,
         )
-        found = await embeddings.search(query, backlog, here, backlog.transaction)
+        found = await search(query, backlog, here, backlog.transaction)
         assert [item.id for item in found.tasks] == [task.id]
     finally:
         await writer.close()
@@ -519,7 +520,7 @@ async def test_search_waits_for_a_rebuild_and_keeps_writes_made_during_it(
             while not entered.is_set():
                 await asyncio.sleep(0.01)
         searching = asyncio.create_task(
-            embeddings.search(
+            search(
                 embeddings.Search(query=["Reset password"]),
                 backlog,
                 connection,

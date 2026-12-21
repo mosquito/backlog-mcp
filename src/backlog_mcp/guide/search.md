@@ -6,6 +6,13 @@ text search receives only the quoted expressions; vector search receives the who
 with double quotes removed. Mixed results show text matches first, then vector matches,
 without duplicates. Quoted expressions in a mixed query are combined with AND.
 
+## Result pages
+
+The result is one page: `items` holds the matches of all content types in one ranked list,
+and `kind` in each item is `task`, `memory`, `comment` or `project`. Text matches come first,
+then semantic matches, the best score first. When `nextCursor` is a string, send it as
+`cursor` with the same arguments to read the next page.
+
 ## Multiple formulations
 
 `query` requires a list of 1–5 strings, even for one formulation. Use 2–5 short rephrasings of the
@@ -73,5 +80,5 @@ expression gives an error that starts with `Invalid text search expression`.
 
 **Filters:** Use the Tag filter (`tag` in MCP) for an exact tag, such as `web-ui`.
 Choose content types with `kinds`, task statuses with `status`, and scope with `project`,
-`all_projects`, `computer`, or `all_computers`. `limit` is 1–200 results per content type.
+`all_projects`, `computer`, or `all_computers`. `limit` is 1–200 results in one page.
 `min_score` is -1–1 and filters semantic matches only; it never filters text matches.
