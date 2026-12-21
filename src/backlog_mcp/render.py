@@ -6,6 +6,7 @@ import sys
 import time
 from collections.abc import Sequence
 from datetime import datetime
+from typing import TYPE_CHECKING
 
 from rich.box import ROUNDED
 from rich.console import Console, Group, RenderableType
@@ -20,6 +21,7 @@ from .models import (
     Action,
     CommentOut,
     Event,
+    NoteListItem,
     NoteOut,
     Priority,
     ProjectBoard,
@@ -27,9 +29,13 @@ from .models import (
     Stats,
     Status,
     TaskDetails,
+    TaskListItem,
     TaskOut,
 )
 from .names import principal_label
+
+if TYPE_CHECKING:
+    from .embeddings import CommentHit
 
 STATUS_STYLE = {
     Status.TODO: "white",
@@ -104,7 +110,11 @@ def priority_text(priority: Priority) -> Text:
 
 
 def tasks_table(
-    items: Sequence[TaskOut], *, title: str, wide: bool = False, computer: str | None = None
+    items: Sequence[TaskOut | TaskListItem],
+    *,
+    title: str,
+    wide: bool = False,
+    computer: str | None = None,
 ) -> Table:
     """One row per task. `wide` adds the project column, for listings across projects.
 
@@ -147,7 +157,11 @@ def tasks_table(
 
 
 def notes_table(
-    items: Sequence[NoteOut], *, title: str, wide: bool = False, computer: str | None = None
+    items: Sequence[NoteOut | NoteListItem],
+    *,
+    title: str,
+    wide: bool = False,
+    computer: str | None = None,
 ) -> Table:
     """One row per note. `wide` adds the project column, for listings that cross projects."""
     matched = any(item.snippet for item in items)
@@ -288,12 +302,12 @@ def comment_panel(comment: CommentOut) -> Panel:
     )
 
 
-def comments_table(items: Sequence[CommentOut], *, title: str) -> Table:
+def comments_table(items: Sequence[CommentOut | CommentHit], *, title: str) -> Table:
     table = titled(title)
     for label in ("comment", "task", "project", "task_assigned", "kind", "match"):
         table.add_column(label, overflow="fold")
     for item in items:
-        snippet = getattr(item, "snippet", None) or item.body[:200]
+        snippet = getattr(item, "snippet", None) or (item.body or "")[:200]
         table.add_row(
             str(item.id),
             str(item.task_id),

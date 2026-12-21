@@ -13,6 +13,10 @@ and `kind` in each item is `task`, `memory`, `comment` or `project`. Text matche
 then semantic matches, the best score first. When `nextCursor` is a string, send it as
 `cursor` with the same arguments to read the next page.
 
+A match is compact: `snippet` holds the matched text of a text match, or the start of the
+body, and `body` is null. Read the record with `task_get` or `memory_get` when you need all of
+it. Set `full` to true only when you need the complete body of every match.
+
 ## Multiple formulations
 
 `query` requires a list of 1–5 strings, even for one formulation. Use 2–5 short rephrasings of the

@@ -24,7 +24,15 @@ from pydantic import BaseModel, Field, StringConstraints, model_validator
 from . import backlog as scope
 from .backlog import Backlog
 from .db import QUERIES, Connection, Database, SearchSyntaxError, Transaction, data_version
-from .models import Actor, CommentOut, NoteOut, ProjectOut, Status, TaskOut
+from .models import (
+    Actor,
+    NoteListItem,
+    NullableAssignment,
+    ProjectOut,
+    Seconds,
+    Status,
+    TaskListItem,
+)
 from .paging import page_cursor, page_offset
 from .records import Comment, Note, Project, Task
 
@@ -129,6 +137,10 @@ class Search(BaseModel):
     status: list[Status] | None = Field(default=None, description="Task statuses only.")
     tag: str | None = None
     limit: int = Field(default=20, ge=1, le=200, description="Most matches in one page.")
+    full: bool = Field(
+        default=False,
+        description="Include complete bodies. Defaults to compact matches with a snippet.",
+    )
     cursor: str | None = Field(
         default=None, description="The nextCursor of the previous page. Omit for the first page."
     )
@@ -144,33 +156,41 @@ class Search(BaseModel):
     )
 
 
-class TaskHit(TaskOut):
+SNIPPET = "Matched text for a text match, otherwise the start of the body."
+BODY = "Complete body when `full` is true, otherwise null."
+SCORE = "Cosine similarity for one formulation, RRF sum for multiple; null for FTS-only hits."
+
+
+class TaskHit(TaskListItem):
     kind: Literal["task"] = "task"
     match: Literal["fts", "semantic"] = Field(description="How this record matched the query.")
-    score: float | None = Field(
-        default=None,
-        description=(
-            "Cosine similarity for one formulation, RRF sum for multiple; null for FTS-only hits."
-        ),
-    )
+    score: float | None = Field(default=None, description=SCORE)
+    snippet: str = Field(description=SNIPPET)
+    body: str | None = Field(default=None, description=BODY)
 
 
-class NoteHit(NoteOut):
+class NoteHit(NoteListItem):
     kind: Literal["memory"] = "memory"
     match: Literal["fts", "semantic"] = Field(description="How this record matched the query.")
-    score: float | None = Field(
+    score: float | None = Field(default=None, description=SCORE)
+    snippet: str = Field(description=SNIPPET)
+    body: str | None = Field(default=None, description=BODY)
+
+
+class CommentHit(Actor):
+    id: int = Field(description="Stable comment id.")
+    task_id: int
+    task_assigned: NullableAssignment = Field(
         default=None,
-        description=(
-            "Cosine similarity for one formulation, RRF sum for multiple; null for FTS-only hits."
-        ),
+        description="Current task assignment, not a historical snapshot.",
     )
-
-
-class CommentHit(CommentOut):
+    project: str
     kind: Literal["comment"] = "comment"
+    created_at: Seconds
     match: Literal["fts", "semantic"]
     score: float | None = None
-    snippet: str | None = None
+    snippet: str = Field(description=SNIPPET)
+    body: str | None = Field(default=None, description=BODY)
 
 
 class ProjectHit(ProjectOut):
@@ -640,6 +660,37 @@ async def rank_matches(
     return merge_matches(results, args.limit)
 
 
+def task_hit(task: Task, *, full: bool, match: Literal["fts", "semantic"]) -> TaskHit:
+    """Build a task match. A compact match has no body."""
+    from .server import compact_snippet
+
+    data = asdict(task)
+    data["snippet"] = task.snippet or compact_snippet(task.body)
+    if not full:
+        data["body"] = None
+    return TaskHit(**data, match=match)
+
+
+def note_hit(note: Note, *, full: bool, match: Literal["fts", "semantic"]) -> NoteHit:
+    """Build a memory match. A compact match has no body."""
+    from .server import compact_snippet
+
+    data = asdict(note)
+    data["snippet"] = note.snippet or compact_snippet(note.body)
+    if not full:
+        data["body"] = None
+    return NoteHit(**data, match=match)
+
+
+def comment_hit(comment: Comment, *, full: bool, match: Literal["fts", "semantic"]) -> CommentHit:
+    """Build a comment match. A compact match has no body."""
+    data = asdict(comment)
+    data["snippet"] = comment.snippet or comment.body[:200]
+    if not full:
+        data["body"] = None
+    return CommentHit(**data, match=match)
+
+
 def merge_matches(results: list[Ranked], limit: int) -> Ranked:
     result = results[0].model_copy(deep=True)
     for name in KINDS:
@@ -738,9 +789,11 @@ async def search_mode(
         except SearchSyntaxError as error:
             # The message already starts with "Invalid text search expression".
             raise ValueError(str(error)) from error
-        exact_tasks = [TaskHit(**asdict(item), match="fts") for item in lexical_tasks]
-        exact_notes = [NoteHit(**asdict(item), match="fts") for item in lexical_notes]
-        exact_comments = [CommentHit(**asdict(item), match="fts") for item in lexical_comments]
+        exact_tasks = [task_hit(item, full=args.full, match="fts") for item in lexical_tasks]
+        exact_notes = [note_hit(item, full=args.full, match="fts") for item in lexical_notes]
+        exact_comments = [
+            comment_hit(item, full=args.full, match="fts") for item in lexical_comments
+        ]
         exact_projects = [
             ProjectHit(
                 **server.project_out(
@@ -838,30 +891,18 @@ async def search_mode(
             or (tag and tag not in task.tags)
         ):
             continue
-        data = asdict(task)
-        data["snippet"] = None
-        task_hits.append(
-            TaskHit(
-                **data,
-                match="semantic",
-                score=task_scores.get(record_id),
-            )
-        )
+        found_task = task_hit(task, full=args.full, match="semantic")
+        found_task.score = task_scores.get(record_id)
+        task_hits.append(found_task)
     for record_id in ranked_notes:
         note = await server.read_note(connection, backlog.actor, record_id)
         if note is None or not inside(note):
             continue
         if tag and tag not in note.tags:
             continue
-        data = asdict(note)
-        data["snippet"] = None
-        note_hits.append(
-            NoteHit(
-                **data,
-                match="semantic",
-                score=note_scores.get(record_id),
-            )
-        )
+        found_note = note_hit(note, full=args.full, match="semantic")
+        found_note.score = note_scores.get(record_id)
+        note_hits.append(found_note)
     comment_hits: list[CommentHit] = []
     comment_scores = dict(comment_ids)
     ranked_comments = list(comment_scores)[: args.limit]
@@ -885,15 +926,9 @@ async def search_mode(
         comment = current_comments.get(record_id)
         if comment is None:
             continue
-        data = asdict(comment)
-        data["snippet"] = comment.body[:200]
-        comment_hits.append(
-            CommentHit(
-                **data,
-                match="semantic",
-                score=comment_scores.get(record_id),
-            )
-        )
+        found_comment = comment_hit(comment, full=args.full, match="semantic")
+        found_comment.score = comment_scores.get(record_id)
+        comment_hits.append(found_comment)
     from .server import project_out
 
     project_hits: list[ProjectHit] = []

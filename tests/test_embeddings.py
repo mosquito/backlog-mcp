@@ -341,7 +341,7 @@ async def test_results_are_read_by_id_after_ranking(
 
     monkeypatch.setattr(embeddings, "match_ids", changed)
     result = await search(
-        embeddings.Search(query=["Reset the password"]),
+        embeddings.Search(query=["Reset the password"], full=True),
         backlog,
         connection=await backlog.open(),
         transaction=backlog.transaction,
@@ -521,7 +521,7 @@ async def test_search_waits_for_a_rebuild_and_keeps_writes_made_during_it(
                 await asyncio.sleep(0.01)
         searching = asyncio.create_task(
             search(
-                embeddings.Search(query=["Reset password"]),
+                embeddings.Search(query=["Reset password"], full=True),
                 backlog,
                 connection,
                 backlog.transaction,

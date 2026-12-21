@@ -841,6 +841,22 @@ async def test_note_delete_without_elicitation(client: BaseClient, backlog: Back
     assert await operations.read_note(await backlog.open(), backlog.actor, saved["id"]) is None
 
 
+async def test_search_matches_are_compact_unless_full(client: BaseClient) -> None:
+    body = "First paragraph with the needle.\n\n" + "Long tail. " * 50
+    task = await call(client, "task_add", title="Compact task", body=body)
+    await call(client, "task_comment_add", task_id=task["id"], body=body)
+    await call(client, "memory_save", title="Compact entry", body=body)
+    for query in (['"needle"'], ["first paragraph with the needle"]):
+        compact = await call(client, "search", query=query)
+        assert {item["kind"] for item in compact["items"]} == {"task", "comment", "memory"}
+        for item in compact["items"]:
+            assert item["body"] is None
+            assert item["snippet"] and len(item["snippet"]) <= 200
+        complete = await call(client, "search", query=query, full=True)
+        assert all(item["body"] == body for item in complete["items"])
+        assert all(item["snippet"] for item in complete["items"])
+
+
 async def test_search_separates_quoted_text_and_vector_matches(client: BaseClient) -> None:
     lexical = await call(client, "task_add", title="Password rotation", body="Rotate password")
     semantic = await call(client, "task_add", title="Сбросить пароль")
@@ -850,8 +866,14 @@ async def test_search_separates_quoted_text_and_vector_matches(client: BaseClien
     assert len({item["id"] for item in result["tasks"]}) == 2
     assert all(item["match"] == "semantic" for item in result["tasks"])
     assert result["tasks"][1]["score"] > 0
-    assert result["tasks"][1]["snippet"] is None
+    # A compact match has the start of the body as its snippet and no body.
+    assert result["tasks"][0]["snippet"] == "Rotate password"
+    assert result["tasks"][1]["snippet"] == ""
+    assert all(item["body"] is None for item in result["tasks"] + result["memory"])
     assert [item["id"] for item in result["memory"]] == [note["id"]]
+    complete = await search_call(client, query=["password"], full=True)
+    assert [item["body"] for item in complete["tasks"]] == ["Rotate password", ""]
+    assert [item["body"] for item in complete["memory"]] == ["Change password"]
     strict = await search_call(client, query=['"passw"*'], min_score=1)
     assert [item["id"] for item in strict["tasks"]] == [lexical["id"]]
     assert strict["tasks"][0]["score"] is None

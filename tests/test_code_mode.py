@@ -115,6 +115,24 @@ async def test_a_program_reads_resources(client: BaseClient) -> None:
     assert "project_board" in result["text"]
 
 
+FETCH_ALL = """
+import tools
+
+for number in range(7):
+    await tools.task_add(title="Paged " + str(number))
+cursor = await tools.task_list(limit=3)
+first = await cursor.next()
+rest = await cursor.fetch_all()
+{"first": [task["title"] for task in first], "rest": [task["title"] for task in rest]}
+"""
+
+
+async def test_a_program_reads_the_remaining_pages_as_one_list(client: BaseClient) -> None:
+    result = await run(client, FETCH_ALL)
+    assert result["first"] == [f"Paged {number}" for number in range(3)]
+    assert result["rest"] == [f"Paged {number}" for number in range(3, 7)]
+
+
 async def test_a_program_cannot_call_itself(client: BaseClient) -> None:
     names = await run(client, "import sandbox\nsandbox.tools()")
     assert "task_add" in names and "code_mode" not in names

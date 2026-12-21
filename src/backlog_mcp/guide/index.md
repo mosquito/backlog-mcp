@@ -13,7 +13,8 @@ For HTTP clients without native resource access, add `resources=tool` to the MCP
 `task_list`, `task_assigned`, `memory_list`, `project_list` and `search` return one page:
 `items` and `nextCursor`. When `nextCursor` is a string, send it as `cursor` with the same
 arguments to read the next page. `limit` sets the size of a page. In a `code_mode` program, a
-call of one of these tools gives a cursor: `await cursor.next()` reads one page.
+call of one of these tools gives a cursor: `await cursor.next()` reads one page and
+`await cursor.fetch_all()` reads all remaining items as one list.
 
 When `code_mode` is listed, it is usually the right tool. Prefer one `code_mode` program to a
 chain of separate calls: one program reads the board, the memory entries and the tasks of a
