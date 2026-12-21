@@ -206,7 +206,7 @@ def persistent_registry(
         website_url=WEBSITE,
         # Each extension attaches to this registry. A suspended Code Mode program then waits
         # in the session store of the application, so each node can resume it.
-        extensions=(code_mode, events),
+        extensions=(embeddings.extension, code_mode, events, skills.extension),
     )
     configured.tools = registry.tools
     configured.resources_fixed = registry.resources_fixed
