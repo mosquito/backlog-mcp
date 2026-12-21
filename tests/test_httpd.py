@@ -85,7 +85,7 @@ async def test_authenticated_mcp_requests_share_persisted_tasks(
         assert not result.is_error
         task = payload(result)
         assert task["title"] == "Over HTTP"
-        read = await client.call_tool("task_get", {"id": task["id"]})
+        read = await client.call_tool("task_get", {"task": task["id"]})
         assert isinstance(read, CallToolResult)
         assert payload(read) == {
             **task,
@@ -468,7 +468,7 @@ async def test_response_principal_uses_connection_computer(
             ("project_members", {"project": project}),
             ("project_list", {"all_computers": True}),
             ("task_assigned", {}),
-            ("task_comment_list", {"task_id": task["id"]}),
+            ("task_comment_list", {"task": task["id"]}),
         ):
             result = await call(client, tool, **arguments)
             assert result["principal"] == identity["principal"]

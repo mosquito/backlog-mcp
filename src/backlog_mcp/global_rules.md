@@ -66,7 +66,7 @@ Before starting work, call `task_claim(task=<id>, expected=null,
 assigned=<principal>:<marker>)` for an unassigned task.
 Use the principal from `whoami` and a distinct URL-safe marker per agent run.
 Both `expected` and `assigned` are required. If the claim conflicts, do not start work.
-Set `doing` when work starts. Use `task_comment_add(task_id=<id>, body=...)`
+Set `doing` when work starts. Use `task_comment_add(task=<id>, body=...)`
 for progress, review feedback, findings, hypotheses, questions, suggestions, proposed
 requirement changes, decisions, checks, blockers, remaining work, and relevant commit
 hashes or deployment state. Send only new update text.

@@ -123,7 +123,7 @@ export function memoryEditor(
     try {
       const data = values();
       if (existing) {
-        const current = await call("memory_get", { id: existing.id });
+        const current = await call("memory_get", { memory: existing.id });
         if (
           ["title", "body", "tags", "shared", "global_scope", "updated_at"].some(
             (k) => JSON.stringify(current[k]) !== JSON.stringify(base[k]),
@@ -145,14 +145,14 @@ export function memoryEditor(
               .filter(Boolean),
           ),
         ],
-        ...(existing ? { id: existing.id } : { create_only: true }),
+        ...(existing ? { memory: existing.id } : { create_only: true }),
       });
       existing = base = note;
       scope.disabled = true;
       persist();
       if (note.shared !== shareEntry || Boolean(note.global_scope) !== globalEntry) {
         note = await call("memory_sharing", {
-          id: note.id, shared: shareEntry, global_scope: globalEntry,
+          memory: note.id, shared: shareEntry, global_scope: globalEntry,
         });
         existing = base = note;
       }

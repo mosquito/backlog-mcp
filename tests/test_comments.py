@@ -15,14 +15,14 @@ from backlog_mcp.models import Status
 
 async def test_all_comments_are_returned_without_changing_description(client: BaseClient) -> None:
     task = await call(client, "task_add", title="Task", body="Description")
-    assert (await call(client, "task_get", id=task["id"]))["comments"] == []
+    assert (await call(client, "task_get", task=task["id"]))["comments"] == []
     expected = [f"Comment {number}" for number in range(51)]
     for body in expected:
-        await call(client, "task_comment_add", task_id=task["id"], body=body)
-    details = await call(client, "task_get", id=task["id"])
+        await call(client, "task_comment_add", task=task["id"], body=body)
+    details = await call(client, "task_get", task=task["id"])
     assert details["body"] == "Description"
     assert [item["body"] for item in details["comments"]] == expected
-    history = await call(client, "task_comment_list", task_id=task["id"])
+    history = await call(client, "task_comment_list", task=task["id"])
     assert history["count"] == len(expected)
     assert history["items"] == details["comments"]
     assert "comments" not in (await call(client, "task_list", full=True))["items"][0]

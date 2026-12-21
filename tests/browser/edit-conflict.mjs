@@ -35,7 +35,7 @@ try {
   await page.goto(`${base}?view=edit#${task.id}`);
   await page.getByRole("button", { name: "Save changes", exact: true }).waitFor();
   await page.waitForFunction(() => !document.querySelector(".editor button[type=submit]").disabled);
-  const first = (await api("task_get", { id: task.id })).assigned;
+  const first = (await api("task_get", { task: task.id })).assigned;
   assert.match(first, /:ui-edit-/);
   await page
     .getByRole("textbox", { name: "Description", exact: true })
@@ -50,11 +50,11 @@ try {
     await page.getByRole("textbox", { name: "Description", exact: true }).inputValue(),
     "My **draft** survives",
   );
-  assert.equal((await api("task_get", { id: task.id })).assigned, first);
+  assert.equal((await api("task_get", { task: task.id })).assigned, first);
   const second = await context.newPage();
   await second.goto(`${base}?view=edit#${task.id}`);
   await second.getByRole("heading", { name: "Resolve editing conflict" }).waitFor();
-  assert.equal((await api("task_get", { id: task.id })).assigned, first);
+  assert.equal((await api("task_get", { task: task.id })).assigned, first);
   await second.close();
   let race = true;
   await page.route("**/mcp", async (route) => {
@@ -62,7 +62,7 @@ try {
     if (race && rpc.method === "tools/call" && rpc.params.name === "task_update") {
       race = false;
       await api("task_claim", { task: task.id, expected: first, assigned: null });
-      await api("task_update", { id: task.id, body: "Server **changed**\n\nAnother paragraph." });
+      await api("task_update", { task: task.id, body: "Server **changed**\n\nAnother paragraph." });
     }
     await route.continue();
   });
@@ -76,7 +76,7 @@ try {
     await page.getByRole("textbox", { name: "Server Markdown", exact: true }).inputValue(),
     /Server \*\*changed\*\*/,
   );
-  assert.match((await api("task_get", { id: task.id })).body, /Server \*\*changed\*\*/);
+  assert.match((await api("task_get", { task: task.id })).body, /Server \*\*changed\*\*/);
   for (const width of [1280, 390])
     for (const colorScheme of ["light", "dark"]) {
       await page.setViewportSize({ width, height: 900 });
@@ -114,10 +114,10 @@ try {
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await page.locator(".detail").waitFor();
   assert.equal(
-    (await api("task_get", { id: task.id })).body,
+    (await api("task_get", { task: task.id })).body,
     "Merged **draft** and server changes",
   );
-  assert.equal((await api("task_get", { id: task.id })).assigned, null);
+  assert.equal((await api("task_get", { task: task.id })).assigned, null);
   // Normal save and cancel restore the original assignee, not the browser marker.
   await api("task_claim", { task: task.id, expected: null, assigned: original });
   await page.goto(`${base}?view=edit#${task.id}`);
@@ -129,7 +129,7 @@ try {
   await page.getByRole("textbox", { name: "Description", exact: true }).fill("Saved safely");
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await page.locator(".detail").waitFor();
-  assert.equal((await api("task_get", { id: task.id })).assigned, original);
+  assert.equal((await api("task_get", { task: task.id })).assigned, original);
   await page.goto(`${base}?view=edit#${task.id}`);
   await page.waitForFunction(
     () =>
@@ -138,7 +138,7 @@ try {
   );
   await page.getByRole("link", { name: "Cancel", exact: true }).click();
   await page.locator(".detail").waitFor();
-  assert.equal((await api("task_get", { id: task.id })).assigned, original);
+  assert.equal((await api("task_get", { task: task.id })).assigned, original);
   const abandoned = await context.newPage();
   await abandoned.goto(`${base}?view=edit#${task.id}`);
   await abandoned.waitForFunction(
@@ -151,10 +151,10 @@ try {
   await page.locator(".detail").waitFor();
   await page.getByRole("button", { name: "Release task", exact: true }).click();
   for (let attempt = 0; attempt < 50; attempt++) {
-    if ((await api("task_get", { id: task.id })).assigned === original) break;
+    if ((await api("task_get", { task: task.id })).assigned === original) break;
     await page.waitForTimeout(20);
   }
-  assert.equal((await api("task_get", { id: task.id })).assigned, original);
+  assert.equal((await api("task_get", { task: task.id })).assigned, original);
   console.log(
     "Edit claim: reload, two tabs, lost CAS, Markdown merge, atomic save, restore and cancel passed",
   );

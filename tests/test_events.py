@@ -67,12 +67,12 @@ async def test_a_modern_listener_learns_what_each_write_did(backlog: Backlog) ->
             while not listener.accepted:
                 await asyncio.sleep(0.01)
             task = await call(writer, "task_add", title="Ship it")
-            await call(writer, "task_update", id=task["id"], status="done")
-            await call(writer, "task_move", id=task["id"], project=other["slug"])
-            await call(writer, "task_delete", id=task["id"])
+            await call(writer, "task_update", task=task["id"], status="done")
+            await call(writer, "task_move", task=task["id"], project=other["slug"])
+            await call(writer, "task_delete", task=task["id"])
             note = await call(writer, "memory_save", title="Rule", body="Always")
-            await call(writer, "memory_append", id=note["id"], text="More")
-            await call(writer, "memory_delete", id=note["id"])
+            await call(writer, "memory_append", memory=note["id"], text="More")
+            await call(writer, "memory_delete", memory=note["id"])
             await call(writer, "project_save", project=other["slug"], name="Other")
             seen = [summary(await asyncio.wait_for(frames.get(), 5)) for _ in range(8)]
         finally:
@@ -101,7 +101,7 @@ async def test_the_event_names_the_record_and_the_writer(backlog: Backlog) -> No
         try:
             while not listener.accepted:
                 await asyncio.sleep(0.01)
-            await call(writer, "task_update", id=task["id"], status="done")
+            await call(writer, "task_update", task=task["id"], status="done")
             frame = await asyncio.wait_for(frames.get(), 5)
         finally:
             collecting.cancel()
@@ -138,7 +138,7 @@ async def test_a_legacy_get_stream_carries_the_event(backlog: Backlog) -> None:
                 #: The GET stream has no acknowledgement: write until the stream is open.
                 frame = None
                 for _ in range(100):
-                    await call(writer, "task_update", id=task["id"], status="done")
+                    await call(writer, "task_update", task=task["id"], status="done")
                     try:
                         candidate = await asyncio.wait_for(frames.get(), 0.1)
                         # A legacy stream also carries extension events. It can attach

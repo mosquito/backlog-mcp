@@ -70,7 +70,7 @@ export function commentComposer({ taskId, draftKey, call, markdown, onAdded }) {
     error.hidden = true;
     let added;
     try {
-      added = await call("task_comment_add", { task_id: taskId, body: body.value });
+      added = await call("task_comment_add", { task: taskId, body: body.value });
     } catch (failure) {
       error.textContent = failure.message;
       error.hidden = false;

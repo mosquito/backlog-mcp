@@ -62,7 +62,7 @@ async def test_edit_claim_restores_other_principal_and_guards_writes(backlog: Ba
             backlog.transaction,
         )
     saved = await server.task_update(
-        server.UpdateTask(id=task, body="Safe", expected_assigned=token, release_edit=True),
+        server.UpdateTask(task=task, body="Safe", expected=token, release_edit=True),
         backlog,
         connection,
         backlog.transaction,
@@ -71,7 +71,7 @@ async def test_edit_claim_restores_other_principal_and_guards_writes(backlog: Ba
     assert saved.assigned == original
     with pytest.raises(AssignmentConflict):
         await server.task_update(
-            server.UpdateTask(id=task, body="Stale", expected_assigned=token, release_edit=True),
+            server.UpdateTask(task=task, body="Stale", expected=token, release_edit=True),
             backlog,
             connection,
             backlog.transaction,
@@ -118,9 +118,7 @@ async def test_edit_claim_survives_reopen_and_lost_claim_does_not_restore(backlo
         )
     with pytest.raises(AssignmentConflict):
         await server.task_update(
-            server.UpdateTask(
-                id=task, title="Must not save", expected_assigned=token, release_edit=True
-            ),
+            server.UpdateTask(task=task, title="Must not save", expected=token, release_edit=True),
             backlog,
             connection,
             backlog.transaction,
@@ -131,9 +129,9 @@ async def test_edit_claim_survives_reopen_and_lost_claim_does_not_restore(backlo
 async def test_edit_restore_failure_rolls_back_content(backlog: Backlog) -> None:
     task = await new_task(backlog)
     connection = await backlog.open()
-    with pytest.raises(ValueError, match="requires expected_assigned"):
+    with pytest.raises(ValueError, match="requires expected"):
         await server.task_update(
-            server.UpdateTask(id=task, body="Must roll back", release_edit=True),
+            server.UpdateTask(task=task, body="Must roll back", release_edit=True),
             backlog,
             connection,
             backlog.transaction,

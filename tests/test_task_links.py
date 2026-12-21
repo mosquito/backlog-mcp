@@ -284,9 +284,9 @@ async def test_missing_inverse_and_conflicting_reasons(
 async def test_mcp_tools_and_resource(client: BaseClient) -> None:
     a = (await call(client, "task_add", title="Consumer"))["id"]
     b = (await call(client, "task_add", title="Provider"))["id"]
-    assert (await call(client, "task_get", id=a))["links"] == []
+    assert (await call(client, "task_get", task=a))["links"] == []
     assert (await call(client, "task_link", task=a, relation="depends_on", target=b))["changed"]
-    details = await call(client, "task_get", id=a)
+    details = await call(client, "task_get", task=a)
     assert details["links"][0]["relation"] == "depends_on"
     assert (await resource(client, f"backlog://tasks/{b}"))["links"][0]["relation"] == "blocks"
     assert "links" not in (await call(client, "task_list", full=True))["items"][0]
@@ -297,7 +297,7 @@ async def test_mcp_tools_and_resource(client: BaseClient) -> None:
     assert "task_links" not in tools
     assert "depends_on" in str(tools["task_link"].input_schema)
     assert (await call(client, "task_unlink", task=b, relation="blocks", target=a))["changed"]
-    assert (await call(client, "task_get", id=a))["links"] == []
+    assert (await call(client, "task_get", task=a))["links"] == []
 
 
 async def test_notifications_and_neighbor_invalidation(
@@ -327,7 +327,7 @@ async def test_notifications_and_neighbor_invalidation(
     assert events == []
     before = await operations.read_task(await backlog.open(), backlog.actor, a)
     await server.task_update(
-        server.UpdateTask(id=b, title="New provider"),
+        server.UpdateTask(task=b, title="New provider"),
         backlog,
         connection=await backlog.open(),
         transaction=backlog.transaction,
@@ -390,7 +390,7 @@ async def test_resource_subscribers_receive_both_directions(backlog: Backlog) ->
                     await asyncio.sleep(0.01)
             await call(writer, "task_link", task=a, relation="depends_on", target=b)
             assert {summary(await asyncio.wait_for(frames.get(), 5))[3] for _ in range(2)} == {a, b}
-            await call(writer, "task_update", id=b, status="done")
+            await call(writer, "task_update", task=b, status="done")
             assert {summary(await asyncio.wait_for(frames.get(), 5))[3] for _ in range(2)} == {a, b}
             await call(writer, "task_unlink", task=b, relation="blocks", target=a)
             assert {summary(await asyncio.wait_for(frames.get(), 5))[3] for _ in range(2)} == {a, b}
@@ -428,14 +428,14 @@ async def test_neighbor_notifications_do_not_reveal_private_targets(
 
     monkeypatch.setattr(server, "stale", stale)
     await server.task_move(
-        server.MoveTask(id=b, project=other.full_name),
+        server.MoveTask(task=b, project=other.full_name),
         backlog,
         connection=await backlog.open(),
         transaction=backlog.transaction,
     )
     assert await operations.task_links(await reader.open(), reader.actor, a) == []
     await server.task_update(
-        server.UpdateTask(id=b, title="Private target"),
+        server.UpdateTask(task=b, title="Private target"),
         backlog,
         connection=await backlog.open(),
         transaction=backlog.transaction,

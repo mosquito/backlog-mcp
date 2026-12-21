@@ -71,7 +71,7 @@ export function editClaim(task, { call, principal, endpoint = "/mcp" }) {
           temporary: true,
         });
       } catch (error) {
-        const latest = await call("task_get", { id: task.id });
+        const latest = await call("task_get", { task: task.id });
         if (latest.assigned === lease.token) return latest;
         clear();
         throw error;
@@ -85,7 +85,7 @@ export function editClaim(task, { call, principal, endpoint = "/mcp" }) {
       closing = (async () => {
         try {
           if (!lease) return;
-          const current = await call("task_get", { id: task.id });
+          const current = await call("task_get", { task: task.id });
           if (current.assigned === lease.token)
             await call("task_claim", {
               task: task.id,

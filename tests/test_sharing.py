@@ -240,11 +240,11 @@ async def test_sharing_tools_and_member_notifications(backlog: Backlog, external
             event = (await asyncio.wait_for(frames.get(), 5))["params"]["_meta"]["backlog/event"]
             assert event["principal"] == f"alice@{backlog.computer}"
             assert event["project_id"] == project["id"]
-            assert (await call(bob, "task_get", id=task["id"]))["title"] == "Together"
+            assert (await call(bob, "task_get", task=task["id"]))["title"] == "Together"
         finally:
             collecting.cancel()
             await asyncio.gather(collecting, return_exceptions=True)
-        comment = await call(alice, "task_comment_add", task_id=task["id"], body="Written by Alice")
+        comment = await call(alice, "task_comment_add", task=task["id"], body="Written by Alice")
         assert comment["principal"] == f"alice@{backlog.computer}"
         assert "computer" not in comment
         # Protocol state lives in the application database.

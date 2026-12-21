@@ -250,7 +250,7 @@ async def test_authenticated_mcp_handshake_and_calls(
             await client.initialize()
             result = await client.call_tool("task_add", {"title": "JWT task"})
             assert not result.is_error
-            read = await client.call_tool("task_get", {"id": 1})
+            read = await client.call_tool("task_get", {"task": 1})
             assert not read.is_error
             assert "JWT task" in read.content[0].text
             # An existing MCP session does not bypass authentication.

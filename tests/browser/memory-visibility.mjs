@@ -39,7 +39,7 @@ try {
   assert.equal("shared" in writes[0].arguments, false);
   assert.equal("global_scope" in writes[0].arguments, false);
   assert.equal(writes[1].name, "memory_sharing");
-  const id = writes[1].arguments.id;
+  const id = writes[1].arguments.memory;
   await page.reload();
   assert.equal(await page.getByLabel("Share with project members", { exact: true }).isChecked(), true);
   assert.equal(await page.getByLabel("Available in all projects to the same people", { exact: true }).isChecked(), true);
@@ -53,8 +53,8 @@ try {
   await page.getByRole("button", { name: "Save changes", exact: true }).click();
   await page.waitForURL((url) => url.hash === "#note" + id && !url.searchParams.has("create"));
   assert.equal(writes.filter((write) => write.name === "memory_save").length, 2);
-  assert.equal(writes.filter((write) => write.name === "memory_save")[1].arguments.id, id);
-  assert.deepEqual(writes.at(-1).arguments, { id, shared: true, global_scope: true });
+  assert.equal(writes.filter((write) => write.name === "memory_save")[1].arguments.memory, id);
+  assert.deepEqual(writes.at(-1).arguments, { memory: id, shared: true, global_scope: true });
   const otherParams = new URLSearchParams({ view: "memory", project: other.full_name });
   await page.goto(url + "?" + otherParams);
   await page.locator(".memory-item").filter({ hasText: "team dev servers catalog" }).waitFor();

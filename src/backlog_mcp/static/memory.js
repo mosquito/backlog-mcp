@@ -11,7 +11,7 @@ export async function memoryPage(target, actions) {
     (params.get("edit") === "true" && target.id)
   ) {
     const projects = await call("project_list", { all_computers: true });
-    const note = target.id ? await call("memory_get", { id: target.id }) : null;
+    const note = target.id ? await call("memory_get", { memory: target.id }) : null;
     return memoryEditor(note?.project || target.project, projects.items, actions, note);
   }
   const limit = 25;
@@ -152,7 +152,7 @@ export async function memoryPage(target, actions) {
   const detail = el("article", { class: "panel memory-detail" });
   if (target.id) {
     try {
-      const note = await call("memory_get", { id: target.id });
+      const note = await call("memory_get", { memory: target.id });
       const canEdit = projects.items.some(
         (p) => p.full_name === note.project && ["owner", "editor"].includes(p.role),
       );
@@ -169,7 +169,7 @@ export async function memoryPage(target, actions) {
           if (!confirmed) return;
           remove.disabled = true;
           try {
-            const result = await call("memory_delete", { id: note.id });
+            const result = await call("memory_delete", { memory: note.id });
             if (result.deleted) navigate(change({ note: null }));
           } catch (error) {
             actions.notify(error);

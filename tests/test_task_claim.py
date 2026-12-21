@@ -360,7 +360,7 @@ async def test_mcp_schema_reads_and_errors(client: BaseClient) -> None:
     assert (await call(client, "task_claim", task=task, expected=None, assigned=target))[
         "assigned"
     ] == target
-    assert (await call(client, "task_get", id=task))["assigned"] == target
+    assert (await call(client, "task_get", task=task))["assigned"] == target
     for full in (False, True):
         assert (await call(client, "task_list", full=full))["items"][0]["assigned"] == target
     assert (await search_call(client, query=["Claimable"], kinds=["tasks"]))["tasks"][0][
@@ -375,8 +375,8 @@ async def test_mcp_schema_reads_and_errors(client: BaseClient) -> None:
     ):
         assert (await client.call_tool("task_claim", {"task": task, **values})).is_error
     # task_update cannot bypass compare-and-swap, even if unknown fields are ignored.
-    await call(client, "task_update", id=task, assigned=None)
-    assert (await call(client, "task_get", id=task))["assigned"] == target
+    await call(client, "task_update", task=task, assigned=None)
+    assert (await call(client, "task_get", task=task))["assigned"] == target
     assert (await call(client, "task_claim", task=task, expected=target, assigned=None))[
         "assigned"
     ] is None
@@ -532,20 +532,20 @@ async def test_comments_report_current_assignment(client: BaseClient) -> None:
     task = (await call(client, "task_add", title="Comment ownership"))["id"]
     principal = (await call(client, "whoami"))["principal"]
     first, second = f"{principal}:first", f"{principal}:second"
-    initial = await call(client, "task_comment_add", task_id=task, body="Ownership progress")
+    initial = await call(client, "task_comment_add", task=task, body="Ownership progress")
     assert initial["task_assigned"] is None
     await call(client, "task_claim", task=task, expected=None, assigned=first)
-    progress = await call(client, "task_comment_add", task_id=task, body="Ownership progress two")
+    progress = await call(client, "task_comment_add", task=task, body="Ownership progress two")
     assert progress["task_assigned"] == first
     await call(client, "task_claim", task=task, expected=first, assigned=second)
     for comments in (
-        (await call(client, "task_get", id=task))["comments"],
-        (await call(client, "task_comment_list", task_id=task))["items"],
+        (await call(client, "task_get", task=task))["comments"],
+        (await call(client, "task_comment_list", task=task))["items"],
         (await search_call(client, query=["Ownership progress"], kinds=["comments"]))["comments"],
     ):
         assert comments and all(comment["task_assigned"] == second for comment in comments)
     await call(client, "task_claim", task=task, expected=second, assigned=None)
     assert all(
         comment["task_assigned"] is None
-        for comment in (await call(client, "task_comment_list", task_id=task))["items"]
+        for comment in (await call(client, "task_comment_list", task=task))["items"]
     )

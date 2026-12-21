@@ -256,11 +256,11 @@ async function render() {
       selectedProject = target.project;
       page = await projectSettings(target.project, actions);
     } else if (target.kind === "task") {
-      const task = await call("task_get", { id: target.id });
+      const task = await call("task_get", { task: target.id });
       selectedProject = task.project;
       page = await detail(task);
     } else if (target.kind === "new" || target.kind === "edit") {
-      const task = target.kind === "edit" ? await call("task_get", { id: target.id }) : null;
+      const task = target.kind === "edit" ? await call("task_get", { task: target.id }) : null;
       selectedProject = task?.project || target.params.get("project") || "";
       if (!selectedProject) throw new Error("Choose a project before creating a task.");
       page = editor(task, selectedProject, actions);
@@ -687,7 +687,7 @@ function taskResults(sources, tableView, counts, searching, visibleStatuses) {
       card.dataset.saving = "true";
       stack.prepend(card);
       try {
-        await call("task_update", { id, status });
+        await call("task_update", { task: id, status });
         await render();
       } catch (error) {
         parent.insertBefore(card, next);
@@ -715,7 +715,7 @@ async function detail(task) {
     control.onchange = async () => {
       control.disabled = true;
       try {
-        await call("task_update", { id: task.id, [key]: control.value });
+        await call("task_update", { task: task.id, [key]: control.value });
         await render();
       } catch (error) {
         control.value = task[key];
@@ -763,7 +763,7 @@ async function detail(task) {
             description: task.title,
             content: [field("Destination project", chooser)],
             action: "Move task",
-            onSubmit: () => call("task_move", { id: task.id, project: chooser.value }),
+            onSubmit: () => call("task_move", { task: task.id, project: chooser.value }),
           });
           if (moved) await render();
         }),
@@ -781,7 +781,7 @@ async function detail(task) {
                 ],
                 action: "Delete task",
                 danger: true,
-                onSubmit: () => call("task_delete", { id: task.id }),
+                onSubmit: () => call("task_delete", { task: task.id }),
               });
               if (removed) navigate(projectRoute(task.project));
             }),

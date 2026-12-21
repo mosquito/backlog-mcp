@@ -189,16 +189,16 @@ async def test_ready_dependencies_close_reopen_and_blocked_union(client: BaseCli
     board = await call(client, "project_board", project=project["full_name"])
     assert board["ready"] == {"count": 0, "items": []}
     assert board["tasks"]["blocked"] == 2  # Count tasks, not edges or reasons.
-    await call(client, "task_update", id=deps[0]["id"], status="done")
+    await call(client, "task_update", task=deps[0]["id"], status="done")
     assert (await call(client, "project_board", project=project["full_name"]))["ready"][
         "count"
     ] == 0
     for status in ("done", "cancelled", "deleted"):
-        await call(client, "task_update", id=deps[1]["id"], status=status)
+        await call(client, "task_update", task=deps[1]["id"], status=status)
         board = await call(client, "project_board", project=project["full_name"])
         assert board["ready"] == {"count": 1, "items": [{"id": work["id"], "title": work["title"]}]}
         assert board["tasks"]["blocked"] == 1
-    await call(client, "task_update", id=deps[0]["id"], status="todo")
+    await call(client, "task_update", task=deps[0]["id"], status="todo")
     assert (await call(client, "project_board", project=project["full_name"]))["ready"][
         "count"
     ] == 0
@@ -252,7 +252,7 @@ async def test_claimed_scopes_and_top_ten(client: BaseClient, backlog: Backlog) 
         ),
         alice.transaction,
     )
-    await call(client, "task_update", id=mine[-1]["id"], status="blocked", priority="urgent")
+    await call(client, "task_update", task=mine[-1]["id"], status="blocked", priority="urgent")
     other = await call(client, "project_save", root="../other")
     elsewhere = await call(client, "task_add", project=other["full_name"], title="Other project")
     await call(
@@ -266,7 +266,7 @@ async def test_claimed_scopes_and_top_ten(client: BaseClient, backlog: Backlog) 
     assert board["tasks"]["claimed"] == 14
     assert board["tasks"]["blocked"] == 1
     assert board["ready"]["count"] == 0
-    await call(client, "task_update", id=mine[0]["id"], status="done")
+    await call(client, "task_update", task=mine[0]["id"], status="done")
     assert (await call(client, "project_board", project=project["full_name"]))["claimed"][
         "count"
     ] == 11

@@ -65,11 +65,11 @@ async def test_memory_sharing_and_scope(backlog, adapter):
         await indexer.refresh()
         bob_index = indexer.states["bob"].indexes
         assert added["id"] not in bob_index[1].ids
-        await call(alice, "memory_sharing", id=personal["id"], shared=False, global_scope=True)
-        await call(alice, "memory_sharing", id=shared["id"], shared=True, global_scope=True)
+        await call(alice, "memory_sharing", memory=personal["id"], shared=False, global_scope=True)
+        await call(alice, "memory_sharing", memory=shared["id"], shared=True, global_scope=True)
         assert (await call(eve, "memory_list", all_computers=True))["items"] == []
         assert (await search_call(eve, query=['"needle"'], all_computers=True))["memory"] == []
-        assert (await eve.call_tool("memory_get", {"id": shared["id"]})).is_error
+        assert (await eve.call_tool("memory_get", {"memory": shared["id"]})).is_error
         for client, visible in (
             (alice, {personal["id"], shared["id"], elsewhere["id"]}),
             (bob, {shared["id"], elsewhere["id"]}),
@@ -90,17 +90,17 @@ async def test_memory_sharing_and_scope(backlog, adapter):
         assert (await call(alice, "memory_get", project=other, title="needle"))["id"] == elsewhere[
             "id"
         ]
-        await call(alice, "memory_sharing", id=added["id"], shared=False, global_scope=True)
+        await call(alice, "memory_sharing", memory=added["id"], shared=False, global_scope=True)
         assert (await call(alice, "memory_get", project=other, title="Later private"))[
             "id"
         ] == added["id"]
         assert (
             await bob.call_tool("memory_get", {"project": other, "title": "Later private"})
         ).is_error
-        await call(alice, "memory_save", id=shared["id"], title="Privatized")
-        await call(alice, "memory_sharing", id=shared["id"], shared=False, global_scope=False)
+        await call(alice, "memory_save", memory=shared["id"], title="Privatized")
+        await call(alice, "memory_sharing", memory=shared["id"], shared=False, global_scope=False)
         await indexer.refresh()
-        assert (await bob.call_tool("memory_get", {"id": shared["id"]})).is_error
+        assert (await bob.call_tool("memory_get", {"memory": shared["id"]})).is_error
         assert shared["id"] not in indexer.states["bob"].indexes[1].ids
 
 
@@ -119,14 +119,16 @@ async def test_private_notifications_do_not_reach_project_members(backlog):
                 while not bob.accepted:
                     await asyncio.sleep(0.01)
             private = await call(alice, "memory_save", project=project, title="Personal secret")
-            await call(alice, "memory_append", id=private["id"], text="Private text")
+            await call(alice, "memory_append", memory=private["id"], text="Private text")
             async with account(server, "alice", project=project) as scoped:
-                await call(scoped, "memory_delete", id=private["id"])
+                await call(scoped, "memory_delete", memory=private["id"])
             shared = await call(alice, "memory_save", project=project, title="Public", shared=True)
             event = (await asyncio.wait_for(frames.get(), 5))["params"]["_meta"]["backlog/event"]
             assert event["id"] == shared["id"] and event["title"] == "Public"
-            await call(alice, "memory_sharing", id=shared["id"], shared=False, global_scope=False)
-            await call(alice, "memory_save", id=shared["id"], title="Now private")
+            await call(
+                alice, "memory_sharing", memory=shared["id"], shared=False, global_scope=False
+            )
+            await call(alice, "memory_save", memory=shared["id"], title="Now private")
             event = (await asyncio.wait_for(frames.get(), 5))["params"]["_meta"]["backlog/event"]
             assert event["action"] == "deleted" and event["title"] == "Public"
             with pytest.raises(TimeoutError):

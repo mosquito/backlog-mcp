@@ -398,7 +398,7 @@ class Command(argclass.Parser):
         return prompt_registration(computer, root, projects)
 
     async def task(self, task_id: int) -> TaskDetails:
-        task = await self.connection.call(TaskDetails, "task_get", id=task_id)
+        task = await self.connection.call(TaskDetails, "task_get", task=task_id)
         if task.status == Status.DELETED:
             raise ToolError(f"no task #{task_id}")
         return task
@@ -1413,7 +1413,7 @@ class CommentAdd(Command):
         comment = await self.connection.call(
             CommentOut,
             "task_comment_add",
-            task_id=self.id,
+            task=self.id,
             body=" ".join(self.body),
         )
         console.print(comment_panel(comment))
@@ -1429,7 +1429,7 @@ class CommentList(Command):
         result = await self.connection.call(
             Comments,
             "task_comment_list",
-            task_id=self.id,
+            task=self.id,
         )
         for item in result.items:
             console.print(comment_panel(item))
@@ -1495,7 +1495,7 @@ class Edit(Command):
         if not fields["title"]:
             warn("the title is empty, nothing changed")
             return 1
-        changed = await self.connection.call(TaskOut, "task_update", id=task.id, **fields)
+        changed = await self.connection.call(TaskOut, "task_update", task=task.id, **fields)
         note(f"updated #{changed.id}")
         console.print(task_panel(changed, computer=self.connection.computer))
         return 0
@@ -1512,7 +1512,7 @@ class Transition(Command):
         for task_id in self.ids:
             try:
                 task = await self.connection.call(
-                    TaskOut, "task_update", id=task_id, status=self.target
+                    TaskOut, "task_update", task=task_id, status=self.target
                 )
             except ToolError as error:
                 fail(str(error))
@@ -1561,7 +1561,7 @@ class Move(Command):
     async def __call__(self) -> int:
         existing = await self.task(self.id)
         task = await self.connection.call(
-            TaskOut, "task_move", id=self.id, project=self.destination
+            TaskOut, "task_move", task=self.id, project=self.destination
         )
         if existing.project == task.project:
             note(f"#{task.id} already belongs to {task.project}")
@@ -1594,7 +1594,7 @@ class Delete(Command):
         ):
             warn("nothing deleted")
             return 1
-        await self.connection.call(Deleted, "task_delete", id=self.id)
+        await self.connection.call(Deleted, "task_delete", task=self.id)
         note(f"deleted #{self.id}")
         return 0
 
@@ -1651,7 +1651,7 @@ class NoteShow(Command):
     id: int = argclass.Argument("id", type=int, help="Note id")
 
     async def __call__(self) -> int:
-        found = await self.connection.call(NoteOut, "memory_get", id=self.id)
+        found = await self.connection.call(NoteOut, "memory_get", memory=self.id)
         console.print(note_panel(found, computer=self.connection.computer))
         return 0
 
@@ -1707,7 +1707,7 @@ class NoteAppend(Command):
 
     async def __call__(self) -> int:
         updated = await self.connection.call(
-            NoteOut, "memory_append", id=self.id, text=" ".join(self.text)
+            NoteOut, "memory_append", memory=self.id, text=" ".join(self.text)
         )
         note(f"appended to note #{updated.id}")
         console.print(note_panel(updated, computer=self.connection.computer))
@@ -1720,7 +1720,7 @@ class NoteEdit(Command):
     id: int = argclass.Argument("id", type=int, help="Note id")
 
     async def __call__(self) -> int:
-        found = await self.connection.call(NoteOut, "memory_get", id=self.id)
+        found = await self.connection.call(NoteOut, "memory_get", memory=self.id)
         written = compose(note_form_of(found))
         if written is None:
             warn("nothing changed")
@@ -1730,7 +1730,7 @@ class NoteEdit(Command):
             warn("the title is empty, nothing changed")
             return 1
         check_note(fields["body"])
-        updated = await self.connection.call(NoteOut, "memory_save", id=found.id, **fields)
+        updated = await self.connection.call(NoteOut, "memory_save", memory=found.id, **fields)
         note(f"updated note #{updated.id}")
         console.print(note_panel(updated, computer=self.connection.computer))
         return 0
@@ -1748,7 +1748,7 @@ class NoteDelete(Command):
     )
 
     async def __call__(self) -> int:
-        result = await self.connection.call(Deleted, "memory_delete", id=self.id)
+        result = await self.connection.call(Deleted, "memory_delete", memory=self.id)
         if not result.deleted:
             warn("nothing deleted")
             return 1

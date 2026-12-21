@@ -22,6 +22,6 @@ changing sharing. Do not guess or use defaults to resolve uncertainty.
 Choose by audience: `my dev server` is personal; `team dev servers catalog` is shared
 because the team needs it. `global_scope=true` makes an entry available in every project
 to the same audience; source-project membership is still required.
-Use `memory_sharing(id, shared, global_scope)` to change visibility.
+Use `memory_sharing(memory, shared, global_scope)` to change visibility.
 Shared=false does not select a project. Existing entries remain shared within their project.
 Delete memory only when the user requests it.

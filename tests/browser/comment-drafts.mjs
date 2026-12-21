@@ -21,16 +21,16 @@ try {
     let result;
     if (name === "task_get")
       result = {
-        id: args.id,
+        id: args.task,
         project: "test/drafts",
-        title: `Task ${args.id}`,
+        title: `Task ${args.task}`,
         body: "Task description",
         status: "todo",
         priority: "normal",
         assigned: null,
         tags: [],
         links: [],
-        comments: comments.get(args.id),
+        comments: comments.get(args.task),
         created_at: 1,
         updated_at: 1,
         created_by: "test",
@@ -43,7 +43,7 @@ try {
         return route.fulfill({ status: 503, body: "Try again" });
       }
       result = { id: 4000, kind: "comment", body: args.body, principal: "test", created_at: 1 };
-      comments.get(args.task_id).push(result);
+      comments.get(args.task).push(result);
     } else return route.continue();
     return route.fulfill({
       contentType: "application/json",
