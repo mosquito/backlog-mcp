@@ -159,12 +159,16 @@ registry.provide(Backlog, active)
 registry.provide(Connection, active_connection)
 registry.provide(Transaction, active_transaction)
 registry.extension(embeddings.extension)
-#: The default limits of one program. The library defaults are 30 seconds and 32 calls;
-#: a program that reads a board task by task needs more.
-CODE_MODE_TIMEOUT = 120.0
-CODE_MODE_MAX_CALLS = 1000
+#: The default limits of one program. The library defaults are 30 seconds, 32 calls and
+#: 32 MiB; a program that changes tens of thousands of tasks needs more.
+CODE_MODE_TIMEOUT = 600.0
+CODE_MODE_MAX_CALLS = 100_000
+#: The memory of the interpreter. Results of 20000 parallel calls do not fit in 32 MiB.
+CODE_MODE_MEMORY = 256 * 1024 * 1024
 #: One `code_mode` call runs a Python program that combines the operations of its caller.
-code_mode = CodeMode(timeout=CODE_MODE_TIMEOUT, max_calls=CODE_MODE_MAX_CALLS)
+code_mode = CodeMode(
+    timeout=CODE_MODE_TIMEOUT, max_calls=CODE_MODE_MAX_CALLS, memory_limit=CODE_MODE_MEMORY
+)
 registry.extension(code_mode)
 
 #: The extension that carries the change notifications; see `changed`.
@@ -213,7 +217,12 @@ def persistent_registry(
     assert attached is not None, "the CodeMode extension is installed above"
     limits = code_mode.limits
     configured.code_mode = Runtime(
-        limits.max_processes, limits.timeout, attached.addresses, configured.request_state
+        limits.max_processes,
+        limits.timeout,
+        attached.addresses,
+        configured.request_state,
+        pool=code_mode.pool,
+        pool_owner=code_mode.pool_owner,
     )
     return configured, storage
 

@@ -130,15 +130,15 @@ wheels = [
 
 [[package]]
 name = "aiohttp-tiny-mcp"
-version = "0.12.5"
+version = "0.12.7"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "aiohttp" },
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f7/5f/2dbcddbb17aacdf2cb46232912e5092b7012d7161261373971e90af34e9f/aiohttp_tiny_mcp-0.12.5.tar.gz", hash = "sha256:cc8e9069bb862a44fe28eddc30ad6aac1be39a804bc5b48f7ab9b69b6b6ede87", size = 248930, upload-time = "2026-12-20T09:25:00.274Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/b2/51/b58a18aa233ff22b506fab59191b85aa8557172571780e84fd537fa00c90/aiohttp_tiny_mcp-0.12.7.tar.gz", hash = "sha256:cdb8f46975be2d97a44cc931391c76d87a88f1f0524fd7726a3cbb70645d94d4", size = 256126, upload-time = "2026-12-21T01:29:24.575Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/42/b1/4f75418516180b1462ccfdd628e74605b826dffd2e617ed620ead98ff110/aiohttp_tiny_mcp-0.12.5-py3-none-any.whl", hash = "sha256:259de7b8bed91c5ec57c27487911e2a308e3023a1eeddb01f90d998e24cc413d", size = 328798, upload-time = "2026-12-20T09:24:58.748Z" },
+    { url = "https://files.pythonhosted.org/packages/39/b7/c55bec28ea88fb4ceda0694b695eab433c956d62f4a09581828bb268c8bc/aiohttp_tiny_mcp-0.12.7-py3-none-any.whl", hash = "sha256:3eb7ab0c1e2cfa8d862e7a4c2b2e8217dbee86f6ae6df678ab965576f6078b43", size = 336619, upload-time = "2026-12-21T01:29:22.875Z" },
 ]
 
 [package.optional-dependencies]
@@ -306,7 +306,7 @@ wheels = [
 
 [[package]]
 name = "backlog-tiny-mcp"
-version = "0.41.0"
+version = "0.42.0"
 source = { editable = "." }
 dependencies = [
     { name = "aiohttp-tiny-mcp", extra = ["jwt", "monty", "skills"] },
@@ -343,7 +343,7 @@ docs = [
 
 [package.metadata]
 requires-dist = [
-    { name = "aiohttp-tiny-mcp", extras = ["jwt", "skills", "monty"], specifier = "~=0.12.5" },
+    { name = "aiohttp-tiny-mcp", extras = ["jwt", "skills", "monty"], specifier = "~=0.12.7" },
     { name = "aiosql", specifier = ">=15.0" },
     { name = "aiosqlite", specifier = ">=0.21.0" },
     { name = "argclass", specifier = ">=1.11.0" },

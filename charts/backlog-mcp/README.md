@@ -196,8 +196,8 @@ must hold at least `replicaCount` connections; transaction mode needs PgBouncer 
 | `persistence.retain` | `true` | Keep a chart-created PVC on uninstall. |
 | `http.allowedOrigin` | `""` | Exact external browser Origin allowed behind TLS termination. |
 | `http.trustProxy` | `false` | Disable Origin validation only for a proxy that validates public Origins. |
-| `codeMode.timeout` | `120` | Seconds that one `code_mode` program can run; must be more than 0. |
-| `codeMode.maxCalls` | `1000` | Calls that one `code_mode` program can make; must be more than 0. |
+| `codeMode.timeout` | `600` | Seconds that one `code_mode` program can run; must be more than 0. |
+| `codeMode.maxCalls` | `100000` | Calls that one `code_mode` program can make; must be more than 0. |
 | `service.port` | `80` | ClusterIP Service port targeting container port 3009. |
 | `resources` | CPU/memory requests and memory limit | Container resource requirements and limits. |
 | `probes` | TCP probes | Startup, readiness, and liveness timing. |
