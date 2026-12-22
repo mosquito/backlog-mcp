@@ -16,8 +16,7 @@ or `group`. `task` and `memory` take the numeric id.
 `task_list`, `task_assigned`, `memory_list`, `project_list` and `search` return one page:
 `items` and `nextCursor`. When `nextCursor` is a string, send it as `cursor` with the same
 arguments to read the next page. `limit` sets the size of a page. In a `code_mode` program, a
-call of one of these tools gives a cursor: `await cursor.next()` reads one page and
-`await cursor.fetch_all()` reads all remaining items as one list.
+call of one of these tools gives a cursor; `code-mode://guide` tells how to read it.
 
 When `code_mode` is listed, always use it for batch operations: read or change several tasks,
 memory entries or links in one `code_mode` program, not in a chain of separate calls. One
